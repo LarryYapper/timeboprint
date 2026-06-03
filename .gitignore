@@ -1,0 +1,14 @@
+# Brainstorm/visual-companion scratch (not source)
+.superpowers/
+
+# Node (belt-and-suspenders; the Vite app also has its own .gitignore)
+node_modules/
+timeboprint/node_modules/
+
+# Build output
+timeboprint/dist/
+
+# OS / editor cruft
+desktop.ini
+Thumbs.db
+.DS_Store
