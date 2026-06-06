@@ -1,0 +1,99 @@
+import { create } from 'zustand';
+import {
+  addBlock, createBlock, deleteBlock, moveBlock, newDay, resizeBlock, updateBlock,
+  type Block, type DayDoc, type Settings,
+} from '../core/model';
+import { assignColors } from '../core/colors';
+import { DEFAULT_SETTINGS } from '../constants';
+import { loadDay, loadSettings, saveDay, saveSettings } from '../persistence/storage';
+
+interface PlannerState {
+  doc: DayDoc | null;
+  settings: Settings;
+  selectedId: string | null;
+  colorMap: Record<string, string>;
+  openDate: (date: string) => void;
+  select: (id: string | null) => void;
+  addManualBlock: (at: { startMin: number; colStart: number }) => void;
+  move: (id: string, to: { startMin: number; colStart: number }) => void;
+  resize: (id: string, edges: Parameters<typeof resizeBlock>[2]) => void;
+  edit: (id: string, patch: Partial<Block>) => void;
+  remove: (id: string) => void;
+  updateSettings: (patch: Partial<Settings>) => void;
+  setRange: (startHour: number, endHour: number) => void;
+  setText: (patch: { title?: string; quote?: string }) => void;
+}
+
+function recolor(doc: DayDoc, settings: Settings): Record<string, string> {
+  return assignColors(doc.blocks, settings.taskPalette);
+}
+
+function commit(set: (s: Partial<PlannerState>) => void, doc: DayDoc, settings: Settings) {
+  saveDay(doc);
+  set({ doc, colorMap: recolor(doc, settings) });
+}
+
+export const usePlanner = create<PlannerState>((set, get) => ({
+  doc: null,
+  settings: loadSettings() ?? DEFAULT_SETTINGS,
+  selectedId: null,
+  colorMap: {},
+
+  openDate: (date) => {
+    const settings = get().settings;
+    const doc = loadDay(date) ?? newDay(date, settings);
+    saveDay(doc);
+    set({ doc, selectedId: null, colorMap: recolor(doc, settings) });
+  },
+
+  select: (id) => set({ selectedId: id }),
+
+  addManualBlock: (at) => {
+    const { doc, settings } = get();
+    if (!doc) return;
+    const block = createBlock({
+      label: 'New', startMin: at.startMin, endMin: at.startMin + 30,
+      colStart: at.colStart, colSpan: 2, color: settings.taskPalette[0], source: 'manual',
+    });
+    commit(set, addBlock(doc, block), settings);
+    set({ selectedId: block.id });
+  },
+
+  move: (id, to) => {
+    const { doc, settings } = get();
+    if (doc) commit(set, moveBlock(doc, id, to), settings);
+  },
+
+  resize: (id, edges) => {
+    const { doc, settings } = get();
+    if (doc) commit(set, resizeBlock(doc, id, edges), settings);
+  },
+
+  edit: (id, patch) => {
+    const { doc, settings } = get();
+    if (doc) commit(set, updateBlock(doc, id, patch), settings);
+  },
+
+  remove: (id) => {
+    const { doc, settings } = get();
+    if (doc) commit(set, deleteBlock(doc, id), settings);
+    set({ selectedId: null });
+  },
+
+  updateSettings: (patch) => {
+    const settings = { ...get().settings, ...patch };
+    saveSettings(settings);
+    const doc = get().doc;
+    set({ settings, colorMap: doc ? recolor(doc, settings) : {} });
+  },
+
+  setRange: (startHour, endHour) => {
+    const { doc, settings } = get();
+    if (doc) commit(set, { ...doc, startHour, endHour }, settings);
+  },
+
+  setText: (patch) => {
+    const { doc, settings } = get();
+    if (doc) commit(set, { ...doc, ...patch }, settings);
+  },
+}));
