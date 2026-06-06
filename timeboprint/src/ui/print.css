@@ -1,0 +1,14 @@
+@media print {
+  @page { size: A4 portrait; margin: 0; }
+  body { margin: 0; }
+  .no-print, .toolbar { display: none !important; }
+  .page { width: 210mm; height: 297mm; margin: 0; box-shadow: none; }
+  /* Force background colors to print */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Hide selection outlines and resize handles in print */
+  .blocks > * { outline: none !important; }
+}
+@media screen {
+  body { background: #e9e9e9; }
+  .page { box-shadow: 0 2px 12px rgba(0,0,0,.2); margin: 12px auto; }
+}
