@@ -19,3 +19,10 @@
 .grid__cells .col.mid { border-right: 1px dotted #e8e8e8; }
 .blocks { position: absolute; top: 0; left: var(--label-w); right: 0; bottom: 0; pointer-events: none; }
 .blocks > * { pointer-events: auto; }
+.barcode { display: block; }
+.block__barcode { padding: 0 1px; }
+.legend { margin-top: 8px; font-size: 11px; }
+.legend__title { font-weight: 700; margin-bottom: 4px; }
+.legend__row { display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+.legend__n { font-weight: 700; width: 28px; }
+.legend__label { flex: 1; }
