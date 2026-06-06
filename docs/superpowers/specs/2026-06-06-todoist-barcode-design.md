@@ -1,7 +1,14 @@
 # TimeboPrint — Barcodes on Todoist Blocks (Design)
 
 **Date:** 2026-06-06
-**Status:** Approved for planning
+**Status:** Implemented
+**Revision (2026-06-06, post-review):** Placement changed from *hybrid* to **legend-only**.
+A laser-reliable Code 128 of a ~16-char id is ~58mm × ~9mm (ISO 15416); inline barcodes
+on small/medium blocks fell below the height needed for dependable first-pass reads.
+Rendering every barcode full-size in the legend (keyed by a `#n` tag on each block)
+gives the best scannability, a cleaner grid, and a single rendering path. Sections below
+describing inline placement / `fitsInline` / `partition` are superseded by this note; the
+implementation uses `numberTodoistTasks()` and renders all barcodes in the legend.
 **Depends on:** existing `core/model` (`Block.source`, `Block.sourceId`), `ui/Planner`, `ui/BlockView`, `ui/planner.css`, `ui/print.css`.
 **Sibling spec (future, separate):** Todoist *import* (fetch tasks → blocks). Not part of this spec.
 
