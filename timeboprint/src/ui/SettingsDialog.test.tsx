@@ -1,0 +1,17 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { SettingsDialog } from './SettingsDialog';
+import { usePlanner } from '../store/usePlanner';
+
+beforeEach(() => { localStorage.clear(); usePlanner.getState().openDate('2026-06-03'); });
+
+describe('SettingsDialog', () => {
+  it('edits the start hour', async () => {
+    render(<SettingsDialog onClose={() => {}} />);
+    const start = screen.getByLabelText('Start hour');
+    await userEvent.clear(start);
+    await userEvent.type(start, '5');
+    expect(usePlanner.getState().doc?.startHour).toBe(5);
+  });
+});
