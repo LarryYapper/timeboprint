@@ -1,12 +1,21 @@
 import { useRef } from 'react';
 import type { Block } from '../core/model';
 import { usePlanner } from '../store/usePlanner';
+import { Barcode } from './Barcode';
+import { MIN_INLINE_BAR_MM } from '../core/barcode';
 
-interface Props { block: Block; startHour: number; rowH: number; totalMin: number; }
+interface Props {
+  block: Block;
+  startHour: number;
+  rowH: number;
+  totalMin: number;
+  barcodeInline?: boolean;
+  refNumber?: number;
+}
 
 type Mode = 'move' | 'n' | 's' | 'e' | 'w';
 
-export function BlockView({ block, startHour, rowH }: Props) {
+export function BlockView({ block, startHour, rowH, barcodeInline, refNumber }: Props) {
   const color = usePlanner((s) => s.colorMap[block.id] ?? block.color);
   const selected = usePlanner((s) => s.selectedId === block.id);
   const select = usePlanner((s) => s.select);
@@ -72,6 +81,22 @@ export function BlockView({ block, startHour, rowH }: Props) {
       }}
     >
       {block.label}
+      {block.source === 'todoist' && block.sourceId && barcodeInline && (
+        <div
+          className="block__barcode"
+          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: '#fff', lineHeight: 0 }}
+        >
+          <Barcode value={block.sourceId} heightMm={MIN_INLINE_BAR_MM} />
+        </div>
+      )}
+      {block.source === 'todoist' && block.sourceId && !barcodeInline && refNumber != null && (
+        <span
+          className="block__ref"
+          style={{ position: 'absolute', top: 0, right: 2, fontSize: 10, fontWeight: 700 }}
+        >
+          #{refNumber}
+        </span>
+      )}
       {selected && (
         <>
           <div onPointerDown={(e) => startDrag('n', e)} style={handle('ns-resize', { top: 0, left: 0, right: 0, height: 5 })} />

@@ -1,5 +1,7 @@
 import { usePlanner } from '../store/usePlanner';
 import { BlockView } from './BlockView';
+import { Legend } from './Legend';
+import { partition } from '../core/barcode';
 import './planner.css';
 
 const ROW_H = 34; // keep in sync with --row-h
@@ -11,6 +13,13 @@ export function Planner() {
   for (let h = doc.startHour; h <= doc.endHour; h++) hours.push(h);
   const totalMin = (doc.endHour - doc.startHour + 1) * 60;
   const gridHeight = hours.length * ROW_H;
+
+  const { inline, legend } = partition(doc.blocks);
+  const refMap = new Map(legend.map((e) => [e.id, e.n]));
+  const legendRows = legend.map((e) => {
+    const b = doc.blocks.find((x) => x.id === e.id)!;
+    return { n: e.n, label: b.label, value: b.sourceId! };
+  });
 
   return (
     <div className="page">
@@ -41,10 +50,20 @@ export function Planner() {
 
         <div className="blocks">
           {doc.blocks.map((b) => (
-            <BlockView key={b.id} block={b} startHour={doc.startHour} rowH={ROW_H} totalMin={totalMin} />
+            <BlockView
+              key={b.id}
+              block={b}
+              startHour={doc.startHour}
+              rowH={ROW_H}
+              totalMin={totalMin}
+              barcodeInline={inline.has(b.id)}
+              refNumber={refMap.get(b.id)}
+            />
           ))}
         </div>
       </div>
+
+      <Legend entries={legendRows} />
     </div>
   );
 }
