@@ -44,6 +44,9 @@ export async function fetchAllTasks(token: string): Promise<TodoistTask[]> {
       );
     }
     const page = (await res.json()) as TaskPage;
+    if (!Array.isArray(page.results)) {
+      throw new TodoistError('Todoist returned an unexpected response.');
+    }
     all.push(...page.results);
     cursor = page.next_cursor;
   } while (cursor);
