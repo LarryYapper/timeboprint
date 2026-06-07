@@ -21,3 +21,22 @@ describe('Planner', () => {
     expect(screen.getAllByText('Spánek').length).toBeGreaterThan(0);
   });
 });
+
+describe('Planner tray rendering', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    usePlanner.getState().openDate('2026-06-07');
+  });
+
+  it('renders unscheduled tasks from the tray', () => {
+    const doc = usePlanner.getState().doc!;
+    usePlanner.setState({
+      doc: {
+        ...doc,
+        unscheduled: [{ id: 'u1', label: 'Tray task', startMin: 360, endMin: 390, colStart: 0, colSpan: 2, color: '#ccc', source: 'todoist', sourceId: 'u1' }],
+      },
+    });
+    render(<Planner />);
+    expect(screen.getByText('Tray task')).toBeInTheDocument();
+  });
+});
