@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { selectForDay, mapTask } from './todoistImport';
+import { selectForDay, mapTask, mergeImport } from './todoistImport';
 import type { TodoistTask } from '../integrations/todoist';
+import type { DayDoc } from './model';
 
 const task = (id: string, date?: string): TodoistTask => ({
   id,
@@ -71,5 +72,42 @@ describe('mapTask', () => {
     expect(place).toBe('tray');
     expect(block.startMin).toBe(6 * 60);
     expect(block.endMin).toBe(6 * 60 + 30);
+  });
+});
+
+const baseDoc = (): DayDoc => ({
+  date: '2026-06-07', startHour: 6, endHour: 23, title: 't', quote: 'q',
+  blocks: [], unscheduled: [],
+});
+
+describe('mergeImport', () => {
+  const today = '2026-06-07';
+
+  it('adds timed tasks to blocks and untimed tasks to the tray', () => {
+    const tasks: TodoistTask[] = [
+      { id: 'timed', content: 'Timed', due: { date: '2026-06-07', datetime: '2026-06-07T09:00:00' } },
+      { id: 'untimed', content: 'Untimed', due: { date: '2026-06-07' } },
+    ];
+    const out = mergeImport(baseDoc(), tasks, today);
+    expect(out.blocks.map((b) => b.sourceId)).toEqual(['timed']);
+    expect(out.unscheduled!.map((b) => b.sourceId)).toEqual(['untimed']);
+  });
+
+  it('skips tasks whose sourceId is already present (no duplicates)', () => {
+    const doc: DayDoc = {
+      ...baseDoc(),
+      blocks: [{ id: 'existing', label: 'old', startMin: 540, endMin: 570, colStart: 0, colSpan: 2, color: '#000', source: 'todoist', sourceId: 'timed' }],
+    };
+    const tasks: TodoistTask[] = [{ id: 'timed', content: 'dup', due: { date: '2026-06-07', datetime: '2026-06-07T09:00:00' } }];
+    const out = mergeImport(doc, tasks, today);
+    expect(out.blocks).toHaveLength(1); // unchanged
+  });
+
+  it('never mutates or removes existing blocks', () => {
+    const doc = baseDoc();
+    doc.blocks.push({ id: 'keep', label: 'k', startMin: 600, endMin: 630, colStart: 0, colSpan: 2, color: '#111', source: 'manual' });
+    const out = mergeImport(doc, [{ id: 'n', content: 'n', due: { date: '2026-06-07' } }], today);
+    expect(out).not.toBe(doc);
+    expect(out.blocks).toContainEqual(doc.blocks[0]);
   });
 });
