@@ -1,0 +1,64 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../integrations/todoist', () => ({
+  fetchAllTasks: vi.fn(),
+  TodoistError: class TodoistError extends Error {},
+}));
+
+import { usePlanner } from './usePlanner';
+import { fetchAllTasks, TodoistError } from '../integrations/todoist';
+import type { TodoistTask } from '../integrations/todoist';
+import { DEFAULT_SETTINGS } from '../constants';
+
+const fetchMock = vi.mocked(fetchAllTasks);
+
+beforeEach(() => {
+  localStorage.clear();
+  fetchMock.mockReset();
+  usePlanner.setState({ doc: null, importing: false, importError: null, settings: DEFAULT_SETTINGS });
+});
+
+const timed = (id: string, date: string): TodoistTask => ({
+  id, content: id, due: { date, datetime: `${date}T09:00:00` },
+});
+
+describe('auto-import', () => {
+  it('imports on openDate when a token is set, stamping todoistImportedAt', async () => {
+    fetchMock.mockResolvedValue([timed('t1', '2026-06-07')]);
+    usePlanner.getState().updateSettings({ todoistToken: 'TOK' });
+
+    usePlanner.getState().openDate('2026-06-07');
+    await vi.waitFor(() => {
+      const doc = usePlanner.getState().doc!;
+      expect(doc.blocks.some((b) => b.sourceId === 't1')).toBe(true);
+      expect(doc.todoistImportedAt).toBeTruthy();
+    });
+  });
+
+  it('does not re-import a day that already has todoistImportedAt', async () => {
+    fetchMock.mockResolvedValue([timed('t1', '2026-06-07')]);
+    usePlanner.getState().updateSettings({ todoistToken: 'TOK' });
+    usePlanner.getState().openDate('2026-06-07');
+    await vi.waitFor(() => expect(usePlanner.getState().doc!.todoistImportedAt).toBeTruthy());
+
+    fetchMock.mockClear();
+    usePlanner.getState().openDate('2026-06-07'); // reopen same day
+    await Promise.resolve();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when no token is set', async () => {
+    usePlanner.getState().openDate('2026-06-07');
+    await Promise.resolve();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(usePlanner.getState().doc!.todoistImportedAt).toBeUndefined();
+  });
+
+  it('sets importError on failure and leaves todoistImportedAt empty', async () => {
+    fetchMock.mockRejectedValue(new TodoistError('nope'));
+    usePlanner.getState().updateSettings({ todoistToken: 'TOK' });
+    usePlanner.getState().openDate('2026-06-07');
+    await vi.waitFor(() => expect(usePlanner.getState().importError).toBe('nope'));
+    expect(usePlanner.getState().doc!.todoistImportedAt).toBeUndefined();
+  });
+});
