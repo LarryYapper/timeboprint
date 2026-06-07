@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SettingsDialog } from './SettingsDialog';
 import { usePlanner } from '../store/usePlanner';
@@ -13,5 +13,19 @@ describe('SettingsDialog', () => {
     await userEvent.clear(start);
     await userEvent.type(start, '5');
     expect(usePlanner.getState().doc?.startHour).toBe(5);
+  });
+});
+
+describe('SettingsDialog todoist token', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    usePlanner.getState().openDate('2026-06-07');
+  });
+
+  it('writes the typed token into settings', () => {
+    render(<SettingsDialog onClose={() => {}} />);
+    const field = screen.getByLabelText('Todoist API token');
+    fireEvent.change(field, { target: { value: 'abc123' } });
+    expect(usePlanner.getState().settings.todoistToken).toBe('abc123');
   });
 });
