@@ -2,25 +2,29 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../integrations/todoist', () => ({
   fetchAllTasks: vi.fn(),
+  fetchProjects: vi.fn(),
   TodoistError: class TodoistError extends Error {},
 }));
 
 import { usePlanner } from './usePlanner';
-import { fetchAllTasks, TodoistError } from '../integrations/todoist';
+import { fetchAllTasks, fetchProjects, TodoistError } from '../integrations/todoist';
 import type { TodoistTask } from '../integrations/todoist';
 import { DEFAULT_SETTINGS } from '../constants';
 import type { Block, DayDoc } from '../core/model';
 
 const fetchMock = vi.mocked(fetchAllTasks);
+const projectsMock = vi.mocked(fetchProjects);
 
 beforeEach(() => {
   localStorage.clear();
   fetchMock.mockReset();
+  projectsMock.mockReset();
+  projectsMock.mockResolvedValue([]); // no projects unless a test says otherwise
   usePlanner.setState({ doc: null, importing: false, importError: null, settings: DEFAULT_SETTINGS });
 });
 
-const timed = (id: string, date: string): TodoistTask => ({
-  id, content: id, due: { date, datetime: `${date}T09:00:00` },
+const timed = (id: string, date: string, projectId?: string): TodoistTask => ({
+  id, content: id, project_id: projectId, due: { date, datetime: `${date}T09:00:00` },
 });
 
 describe('auto-import', () => {
@@ -53,6 +57,18 @@ describe('auto-import', () => {
     await Promise.resolve();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(usePlanner.getState().doc!.todoistImportedAt).toBeUndefined();
+  });
+
+  it('does not import tasks from an excluded project', async () => {
+    fetchMock.mockResolvedValue([timed('keep', '2026-06-07'), timed('skip', '2026-06-07', 'p-hab')]);
+    projectsMock.mockResolvedValue([{ id: 'p-hab', name: 'Zvykovník' }]);
+    usePlanner.getState().updateSettings({ todoistToken: 'TOK' }); // excludedTodoistProjects defaults to ['Zvykovník']
+
+    usePlanner.getState().openDate('2026-06-07');
+    await vi.waitFor(() => expect(usePlanner.getState().doc!.todoistImportedAt).toBeTruthy());
+    const ids = usePlanner.getState().doc!.blocks.map((b) => b.sourceId);
+    expect(ids).toContain('keep');
+    expect(ids).not.toContain('skip');
   });
 
   it('sets importError on failure and leaves todoistImportedAt empty', async () => {

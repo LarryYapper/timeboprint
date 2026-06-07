@@ -48,6 +48,19 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <div style={{ fontSize: 11, color: '#666' }}>
           Todoist → Settings → Integrations → Developer → API token.
         </div>
+        <br />
+        <label>Excluded Todoist projects{' '}
+          <input
+            aria-label="Excluded Todoist projects"
+            value={(settings.excludedTodoistProjects ?? []).join(', ')}
+            onChange={(e) =>
+              updateSettings({ excludedTodoistProjects: e.target.value.split(',').map((s) => s.trim()) })
+            }
+          />
+        </label>
+        <div style={{ fontSize: 11, color: '#666' }}>
+          Comma-separated project names to skip when importing (case-insensitive).
+        </div>
 
         <hr />
         <button onClick={download}>Export backup</button>

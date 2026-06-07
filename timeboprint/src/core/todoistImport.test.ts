@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { selectForDay, mapTask, mergeImport } from './todoistImport';
-import type { TodoistTask } from '../integrations/todoist';
+import { selectForDay, mapTask, mergeImport, selectImportableTasks } from './todoistImport';
+import type { TodoistTask, TodoistProject } from '../integrations/todoist';
 import type { DayDoc } from './model';
 
 const task = (id: string, date?: string): TodoistTask => ({
@@ -109,5 +109,41 @@ describe('mergeImport', () => {
     const out = mergeImport(doc, [{ id: 'n', content: 'n', due: { date: '2026-06-07' } }], today);
     expect(out).not.toBe(doc);
     expect(out.blocks).toContainEqual(doc.blocks[0]);
+  });
+});
+
+describe('selectImportableTasks', () => {
+  const projects: TodoistProject[] = [
+    { id: 'p-work', name: 'Work' },
+    { id: 'p-hab', name: 'Zvykovník' },
+  ];
+  const withProject = (id: string, projectId?: string): TodoistTask => ({
+    id, content: id, project_id: projectId,
+  });
+
+  it('drops tasks in an excluded project (case-insensitive)', () => {
+    const tasks = [withProject('a', 'p-work'), withProject('b', 'p-hab')];
+    const out = selectImportableTasks(tasks, projects, ['zVYKovník']);
+    expect(out.map((t) => t.id)).toEqual(['a']);
+  });
+
+  it('keeps everything when the exclude list is empty', () => {
+    const tasks = [withProject('a', 'p-work'), withProject('b', 'p-hab')];
+    expect(selectImportableTasks(tasks, projects, []).map((t) => t.id)).toEqual(['a', 'b']);
+  });
+
+  it('keeps everything when no project name matches', () => {
+    const tasks = [withProject('a', 'p-work'), withProject('b', 'p-hab')];
+    expect(selectImportableTasks(tasks, projects, ['Nonexistent']).map((t) => t.id)).toEqual(['a', 'b']);
+  });
+
+  it('keeps tasks that have no project_id', () => {
+    const tasks = [withProject('a'), withProject('b', 'p-hab')];
+    expect(selectImportableTasks(tasks, projects, ['Zvykovník']).map((t) => t.id)).toEqual(['a']);
+  });
+
+  it('ignores blank/whitespace entries in the exclude list', () => {
+    const tasks = [withProject('a', 'p-work'), withProject('b', 'p-hab')];
+    expect(selectImportableTasks(tasks, projects, ['  ', '']).map((t) => t.id)).toEqual(['a', 'b']);
   });
 });

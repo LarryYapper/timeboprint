@@ -37,4 +37,5 @@ export const DEFAULT_SETTINGS: Settings = {
   categories: Object.entries(CATEGORY).map(([name, color]) => ({ name, color })),
   taskPalette: TASK_PALETTE,
   deselectedCalendars: [],
+  excludedTodoistProjects: ['Zvykovník'],
 };
