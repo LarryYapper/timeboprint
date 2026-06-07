@@ -17,17 +17,29 @@ export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const addManualBlock = usePlanner((s) => s.addManualBlock);
   const remove = usePlanner((s) => s.remove);
   const selectedId = usePlanner((s) => s.selectedId);
+  const importing = usePlanner((s) => s.importing);
+  const importError = usePlanner((s) => s.importError);
+  const dismissImportError = usePlanner((s) => s.dismissImportError);
   if (!doc) return null;
 
   return (
-    <div className="toolbar no-print" style={{ display: 'flex', gap: 8, padding: 8, alignItems: 'center' }}>
-      <button aria-label="Previous day" onClick={() => openDate(addDays(doc.date, -1))}>◀</button>
-      <input type="date" value={doc.date} onChange={(e) => openDate(e.target.value)} />
-      <button aria-label="Next day" onClick={() => openDate(addDays(doc.date, 1))}>▶</button>
-      <button onClick={() => addManualBlock({ startMin: doc.startHour * 60, colStart: 0 })}>Add block</button>
-      <button disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>Delete</button>
-      <button onClick={() => window.print()}>Print</button>
-      {onOpenSettings && <button onClick={onOpenSettings}>⚙ Settings</button>}
-    </div>
+    <>
+      <div className="toolbar no-print" style={{ display: 'flex', gap: 8, padding: 8, alignItems: 'center' }}>
+        <button aria-label="Previous day" onClick={() => openDate(addDays(doc.date, -1))}>◀</button>
+        <input type="date" value={doc.date} onChange={(e) => openDate(e.target.value)} />
+        <button aria-label="Next day" onClick={() => openDate(addDays(doc.date, 1))}>▶</button>
+        <button onClick={() => addManualBlock({ startMin: doc.startHour * 60, colStart: 0 })}>Add block</button>
+        <button disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>Delete</button>
+        <button onClick={() => window.print()}>Print</button>
+        {onOpenSettings && <button onClick={onOpenSettings}>⚙ Settings</button>}
+        {importing && <span style={{ fontSize: 12, color: '#666' }}>Importing…</span>}
+      </div>
+      {importError && (
+        <div className="no-print" role="alert" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '6px 8px', background: '#fdecea', color: '#611a15', fontSize: 13 }}>
+          <span>{importError}</span>
+          <button aria-label="Dismiss" onClick={dismissImportError}>✕</button>
+        </div>
+      )}
+    </>
   );
 }
