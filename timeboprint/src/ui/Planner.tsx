@@ -1,6 +1,7 @@
 import { usePlanner } from '../store/usePlanner';
 import { BlockView } from './BlockView';
 import { Legend } from './Legend';
+import { Tray } from './Tray';
 import { numberTodoistTasks } from '../core/barcode';
 import './planner.css';
 
@@ -22,47 +23,50 @@ export function Planner() {
   });
 
   return (
-    <div className="page">
-      <div className="page__title"><span>{doc.title}</span></div>
-      <div className="page__date">………………  ………  {doc.date.slice(0, 4)}</div>
-      <div className="page__quote">{doc.quote}</div>
+    <>
+      <div className="page">
+        <div className="page__title"><span>{doc.title}</span></div>
+        <div className="page__date">………………  ………  {doc.date.slice(0, 4)}</div>
+        <div className="page__quote">{doc.quote}</div>
 
-      <div className="colhead">
-        {['00', '15', '30', '45'].map((c, i) => (
-          <div key={c}>:{c}<span className="mid"> &nbsp;:{['07','22','37','52'][i]}</span></div>
-        ))}
-      </div>
-
-      <div className="grid" style={{ height: gridHeight }}>
-        {hours.map((h) => (
-          <div className="grid__row" key={h}>
-            <div className="grid__hour">{h}</div>
-            <div className="grid__cells">
-              {[1, 2, 3].map((n) => (
-                <div key={`c${n}`} className="col" style={{ left: `${(n / 4) * 100}%` }} />
-              ))}
-              {[0.5, 1.5, 2.5, 3.5].map((n) => (
-                <div key={`m${n}`} className="col mid" style={{ left: `${(n / 4) * 100}%` }} />
-              ))}
-            </div>
-          </div>
-        ))}
-
-        <div className="blocks">
-          {doc.blocks.map((b) => (
-            <BlockView
-              key={b.id}
-              block={b}
-              startHour={doc.startHour}
-              rowH={ROW_H}
-              totalMin={totalMin}
-              refNumber={refMap.get(b.id)}
-            />
+        <div className="colhead">
+          {['00', '15', '30', '45'].map((c, i) => (
+            <div key={c}>:{c}<span className="mid"> &nbsp;:{['07','22','37','52'][i]}</span></div>
           ))}
         </div>
-      </div>
 
-      <Legend entries={legendRows} />
-    </div>
+        <div className="grid" style={{ height: gridHeight }}>
+          {hours.map((h) => (
+            <div className="grid__row" key={h}>
+              <div className="grid__hour">{h}</div>
+              <div className="grid__cells">
+                {[1, 2, 3].map((n) => (
+                  <div key={`c${n}`} className="col" style={{ left: `${(n / 4) * 100}%` }} />
+                ))}
+                {[0.5, 1.5, 2.5, 3.5].map((n) => (
+                  <div key={`m${n}`} className="col mid" style={{ left: `${(n / 4) * 100}%` }} />
+                ))}
+              </div>
+            </div>
+          ))}
+
+          <div className="blocks">
+            {doc.blocks.map((b) => (
+              <BlockView
+                key={b.id}
+                block={b}
+                startHour={doc.startHour}
+                rowH={ROW_H}
+                totalMin={totalMin}
+                refNumber={refMap.get(b.id)}
+              />
+            ))}
+          </div>
+        </div>
+
+        <Legend entries={legendRows} />
+      </div>
+      <Tray />
+    </>
   );
 }
