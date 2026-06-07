@@ -4,14 +4,19 @@ import {
   type Block, type DayDoc, type Settings,
 } from '../core/model';
 import { assignColors } from '../core/colors';
+import { snapMinutes, clamp, COLS } from '../core/time';
 import { DEFAULT_SETTINGS } from '../constants';
 import { loadDay, loadSettings, saveDay, saveSettings } from '../persistence/storage';
+import { fetchAllTasks, TodoistError } from '../integrations/todoist';
+import { mergeImport } from '../core/todoistImport';
 
 interface PlannerState {
   doc: DayDoc | null;
   settings: Settings;
   selectedId: string | null;
   colorMap: Record<string, string>;
+  importing: boolean;
+  importError: string | null;
   openDate: (date: string) => void;
   select: (id: string | null) => void;
   addManualBlock: (at: { startMin: number; colStart: number }) => void;
@@ -22,6 +27,10 @@ interface PlannerState {
   updateSettings: (patch: Partial<Settings>) => void;
   setRange: (startHour: number, endHour: number) => void;
   setText: (patch: { title?: string; quote?: string }) => void;
+  runImport: (date: string) => Promise<void>;
+  scheduleFromTray: (id: string, to: { startMin: number; colStart: number }) => void;
+  discardFromTray: (id: string) => void;
+  dismissImportError: () => void;
 }
 
 function recolor(doc: DayDoc, settings: Settings): Record<string, string> {
@@ -33,17 +42,27 @@ function commit(set: (s: Partial<PlannerState>) => void, doc: DayDoc, settings: 
   set({ doc, colorMap: recolor(doc, settings) });
 }
 
+function todayISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export const usePlanner = create<PlannerState>((set, get) => ({
   doc: null,
   settings: loadSettings() ?? DEFAULT_SETTINGS,
   selectedId: null,
   colorMap: {},
+  importing: false,
+  importError: null,
 
   openDate: (date) => {
     const settings = get().settings;
     const doc = loadDay(date) ?? newDay(date, settings);
     saveDay(doc);
-    set({ doc, selectedId: null, colorMap: recolor(doc, settings) });
+    set({ doc, selectedId: null, colorMap: recolor(doc, settings), importError: null });
+    if (settings.todoistToken && !doc.todoistImportedAt) {
+      void get().runImport(date);
+    }
   },
 
   select: (id) => set({ selectedId: id }),
@@ -96,4 +115,31 @@ export const usePlanner = create<PlannerState>((set, get) => ({
     const { doc, settings } = get();
     if (doc) commit(set, { ...doc, ...patch }, settings);
   },
+
+  runImport: async (date) => {
+    const { settings } = get();
+    if (!settings.todoistToken) return;
+    set({ importing: true, importError: null });
+    try {
+      const tasks = await fetchAllTasks(settings.todoistToken);
+      const current = get().doc;
+      if (!current || current.date !== date) {
+        set({ importing: false });
+        return; // user navigated away; drop the result
+      }
+      const merged = { ...mergeImport(current, tasks, todayISO()), todoistImportedAt: new Date().toISOString() };
+      saveDay(merged);
+      set({ doc: merged, colorMap: recolor(merged, settings), importing: false });
+    } catch (e) {
+      set({
+        importing: false,
+        importError: e instanceof TodoistError ? e.message : 'Todoist import failed.',
+      });
+    }
+  },
+
+  dismissImportError: () => set({ importError: null }),
+
+  scheduleFromTray: () => {},
+  discardFromTray: () => {},
 }));
