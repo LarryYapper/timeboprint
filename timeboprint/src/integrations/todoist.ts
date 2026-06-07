@@ -1,10 +1,17 @@
-const BASE = 'https://api.todoist.com/api/v1/tasks';
+const TASKS_URL = 'https://api.todoist.com/api/v1/tasks';
+const PROJECTS_URL = 'https://api.todoist.com/api/v1/projects';
 
 export interface TodoistTask {
   id: string;
   content: string;
+  project_id?: string;
   due?: { date: string; datetime?: string };
   duration?: { amount: number; unit: 'minute' | 'hour' };
+}
+
+export interface TodoistProject {
+  id: string;
+  name: string;
 }
 
 export class TodoistError extends Error {
@@ -14,22 +21,22 @@ export class TodoistError extends Error {
   }
 }
 
-interface TaskPage {
-  results: TodoistTask[];
+interface Page<T> {
+  results: T[];
   next_cursor: string | null;
 }
 
 /**
- * Fetch every active task for the account, following cursor pagination.
+ * Fetch every page of a Todoist v1 list endpoint, following cursor pagination.
  * Browser-direct call: Todoist v1 sends `Access-Control-Allow-Origin: *`, so a
  * Bearer token works WITHOUT `credentials` (wildcard CORS forbids credentialed requests).
  */
-export async function fetchAllTasks(token: string): Promise<TodoistTask[]> {
-  const all: TodoistTask[] = [];
+async function fetchAllPages<T>(token: string, baseUrl: string): Promise<T[]> {
+  const all: T[] = [];
   let cursor: string | null = null;
 
   do {
-    const url = cursor ? `${BASE}?cursor=${encodeURIComponent(cursor)}` : BASE;
+    const url = cursor ? `${baseUrl}?cursor=${encodeURIComponent(cursor)}` : baseUrl;
     let res: Response;
     try {
       res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
@@ -43,7 +50,7 @@ export async function fetchAllTasks(token: string): Promise<TodoistTask[]> {
           : `Todoist request failed (HTTP ${res.status}).`,
       );
     }
-    const page = (await res.json()) as TaskPage;
+    const page = (await res.json()) as Page<T>;
     if (!Array.isArray(page.results)) {
       throw new TodoistError('Todoist returned an unexpected response.');
     }
@@ -52,4 +59,14 @@ export async function fetchAllTasks(token: string): Promise<TodoistTask[]> {
   } while (cursor);
 
   return all;
+}
+
+/** All active tasks for the account. */
+export function fetchAllTasks(token: string): Promise<TodoistTask[]> {
+  return fetchAllPages<TodoistTask>(token, TASKS_URL);
+}
+
+/** All projects for the account (used to resolve project names for exclusion). */
+export function fetchProjects(token: string): Promise<TodoistProject[]> {
+  return fetchAllPages<TodoistProject>(token, PROJECTS_URL);
 }

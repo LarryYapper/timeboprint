@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchAllTasks, TodoistError } from './todoist';
+import { fetchAllTasks, fetchProjects, TodoistError } from './todoist';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -50,5 +50,39 @@ describe('fetchAllTasks', () => {
   it('throws TodoistError when the response shape is unexpected', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ foo: 'bar' })));
     await expect(fetchAllTasks('T')).rejects.toBeInstanceOf(TodoistError);
+  });
+});
+
+describe('fetchProjects', () => {
+  it('hits the projects endpoint with the bearer token and returns results', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ results: [{ id: 'pr1', name: 'Inbox' }], next_cursor: null }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const projects = await fetchProjects('TOKEN123');
+
+    expect(projects).toEqual([{ id: 'pr1', name: 'Inbox' }]);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/api/v1/projects');
+    expect((init as RequestInit).headers).toMatchObject({ Authorization: 'Bearer TOKEN123' });
+  });
+
+  it('follows next_cursor pagination', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ results: [{ id: 'a', name: 'A' }], next_cursor: 'NX' }))
+      .mockResolvedValueOnce(jsonResponse({ results: [{ id: 'b', name: 'B' }], next_cursor: null }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const projects = await fetchProjects('T');
+
+    expect(projects.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(String(fetchMock.mock.calls[1][0])).toContain('cursor=NX');
+  });
+
+  it('throws TodoistError on a non-2xx response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({}, false, 500)));
+    await expect(fetchProjects('T')).rejects.toBeInstanceOf(TodoistError);
   });
 });

@@ -33,6 +33,7 @@ export interface Settings {
   taskPalette: string[];
   deselectedCalendars: string[];
   todoistToken?: string;
+  excludedTodoistProjects?: string[];
   googleClientId?: string;
 }
 

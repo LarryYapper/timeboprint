@@ -1,8 +1,30 @@
 import { nanoid } from 'nanoid';
 import { snapMinutes } from './time';
 import type { Block, DayDoc } from './model';
-import type { TodoistTask } from '../integrations/todoist';
+import type { TodoistTask, TodoistProject } from '../integrations/todoist';
 import { TASK_PALETTE } from '../constants';
+
+const normalizeName = (s: string) => s.trim().toLowerCase();
+
+/**
+ * Drop tasks belonging to an excluded project. Tasks carry only a `project_id`,
+ * so excluded project *names* are resolved to ids via the projects list, matched
+ * exactly but case-insensitively (and trimmed). Tasks with no project_id, an empty
+ * exclude list, or no matching project are all kept.
+ */
+export function selectImportableTasks(
+  tasks: TodoistTask[],
+  projects: TodoistProject[],
+  excludedNames: string[],
+): TodoistTask[] {
+  const excluded = new Set(excludedNames.map(normalizeName).filter(Boolean));
+  if (excluded.size === 0) return tasks;
+  const excludedIds = new Set(
+    projects.filter((p) => excluded.has(normalizeName(p.name))).map((p) => p.id),
+  );
+  if (excludedIds.size === 0) return tasks;
+  return tasks.filter((t) => !t.project_id || !excludedIds.has(t.project_id));
+}
 
 /**
  * Keep a task when its due date equals plannerDate, or — only when plannerDate is

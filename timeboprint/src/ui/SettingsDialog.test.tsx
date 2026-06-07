@@ -28,4 +28,11 @@ describe('SettingsDialog todoist token', () => {
     fireEvent.change(field, { target: { value: 'abc123' } });
     expect(usePlanner.getState().settings.todoistToken).toBe('abc123');
   });
+
+  it('parses excluded projects into a trimmed list', () => {
+    render(<SettingsDialog onClose={() => {}} />);
+    const field = screen.getByLabelText('Excluded Todoist projects');
+    fireEvent.change(field, { target: { value: 'Zvykovník, Work' } });
+    expect(usePlanner.getState().settings.excludedTodoistProjects).toEqual(['Zvykovník', 'Work']);
+  });
 });

@@ -7,8 +7,8 @@ import { assignColors } from '../core/colors';
 import { snapMinutes, clamp, COLS } from '../core/time';
 import { DEFAULT_SETTINGS } from '../constants';
 import { loadDay, loadSettings, saveDay, saveSettings } from '../persistence/storage';
-import { fetchAllTasks, TodoistError } from '../integrations/todoist';
-import { mergeImport } from '../core/todoistImport';
+import { fetchAllTasks, fetchProjects, TodoistError } from '../integrations/todoist';
+import { mergeImport, selectImportableTasks } from '../core/todoistImport';
 
 interface PlannerState {
   doc: DayDoc | null;
@@ -49,7 +49,8 @@ function todayISO(): string {
 
 export const usePlanner = create<PlannerState>((set, get) => ({
   doc: null,
-  settings: loadSettings() ?? DEFAULT_SETTINGS,
+  // Merge over defaults so settings saved before a new field existed still pick up its default.
+  settings: { ...DEFAULT_SETTINGS, ...(loadSettings() ?? {}) },
   selectedId: null,
   colorMap: {},
   importing: false,
@@ -121,12 +122,16 @@ export const usePlanner = create<PlannerState>((set, get) => ({
     if (!settings.todoistToken) return;
     set({ importing: true, importError: null });
     try {
-      const tasks = await fetchAllTasks(settings.todoistToken);
+      const [allTasks, projects] = await Promise.all([
+        fetchAllTasks(settings.todoistToken),
+        fetchProjects(settings.todoistToken),
+      ]);
       const current = get().doc;
       if (!current || current.date !== date) {
         set({ importing: false });
         return; // user navigated away; drop the result
       }
+      const tasks = selectImportableTasks(allTasks, projects, settings.excludedTodoistProjects ?? []);
       const merged = { ...mergeImport(current, tasks, todayISO()), todoistImportedAt: new Date().toISOString() };
       saveDay(merged);
       set({ doc: merged, colorMap: recolor(merged, get().settings), importing: false });
