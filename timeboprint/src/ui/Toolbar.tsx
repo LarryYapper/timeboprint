@@ -20,6 +20,8 @@ export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const importing = usePlanner((s) => s.importing);
   const importError = usePlanner((s) => s.importError);
   const dismissImportError = usePlanner((s) => s.dismissImportError);
+  const todoistToken = usePlanner((s) => s.settings.todoistToken);
+  const refreshImport = usePlanner((s) => s.refreshImport);
   if (!doc) return null;
 
   return (
@@ -32,6 +34,9 @@ export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
         <button disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>Delete</button>
         <button onClick={() => window.print()}>Print</button>
         {onOpenSettings && <button onClick={onOpenSettings}>⚙ Settings</button>}
+        {todoistToken && (
+          <button onClick={refreshImport} disabled={importing}>↻ Todoist</button>
+        )}
         {importing && <span style={{ fontSize: 12, color: '#666' }}>Importing…</span>}
       </div>
       {importError && (
