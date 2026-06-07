@@ -46,4 +46,9 @@ describe('fetchAllTasks', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await expect(fetchAllTasks('T')).rejects.toBeInstanceOf(TodoistError);
   });
+
+  it('throws TodoistError when the response shape is unexpected', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ foo: 'bar' })));
+    await expect(fetchAllTasks('T')).rejects.toBeInstanceOf(TodoistError);
+  });
 });
