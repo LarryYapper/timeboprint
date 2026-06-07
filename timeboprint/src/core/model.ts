@@ -23,6 +23,8 @@ export interface DayDoc {
   title: string;
   quote: string;
   blocks: Block[];
+  unscheduled?: Block[];      // screen-only tray (imported, not yet placed)
+  todoistImportedAt?: string; // ISO timestamp; set once import succeeds for the day
 }
 
 export interface Settings {
@@ -50,6 +52,7 @@ export function newDay(date: string, settings: Settings, startHour = 6, endHour 
     title: DEFAULT_TITLE,
     quote: DEFAULT_QUOTE,
     blocks: settings.skeleton.map((b) => ({ ...b, id: nanoid() })),
+    unscheduled: [],
   };
 }
 

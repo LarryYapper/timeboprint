@@ -3,6 +3,7 @@ import {
   createBlock, addBlock, updateBlock, deleteBlock, moveBlock, resizeBlock,
   newDay, type DayDoc, type Settings,
 } from './model';
+import { DEFAULT_SETTINGS } from '../constants';
 
 const settings: Settings = {
   skeleton: [createBlock({ label: 'Spánek', startMin: 6 * 60, endMin: 7 * 60, colStart: 0, colSpan: 4, color: '#ffe08a', source: 'skeleton' })],
@@ -68,5 +69,13 @@ describe('block ops', () => {
     let d = addBlock(base(), b);
     d = deleteBlock(d, b.id);
     expect(d.blocks).toHaveLength(0);
+  });
+});
+
+describe('newDay todoist fields', () => {
+  it('initializes an empty tray and no import timestamp', () => {
+    const doc = newDay('2026-06-07', DEFAULT_SETTINGS);
+    expect(doc.unscheduled).toEqual([]);
+    expect(doc.todoistImportedAt).toBeUndefined();
   });
 });
