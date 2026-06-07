@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { snapMinutes } from './time';
-import type { Block } from './model';
+import type { Block, DayDoc } from './model';
 import type { TodoistTask } from '../integrations/todoist';
 import { TASK_PALETTE } from '../constants';
 
@@ -66,4 +66,29 @@ export function mapTask(task: TodoistTask, range: HourRange): { block: Block; pl
 
   // Untimed, or timed-but-out-of-range: tray, sized for when it is later dragged out.
   return { block: { ...base, startMin: rangeStart, endMin: rangeStart + DEFAULT_DURATION_MIN }, place: 'tray' };
+}
+
+/**
+ * Select the day's tasks, map each, and append the ones not already present
+ * (deduplicated by sourceId across both blocks and the tray). Pure: returns a new
+ * DayDoc and never mutates or removes existing entries.
+ */
+export function mergeImport(doc: DayDoc, tasks: TodoistTask[], today: string): DayDoc {
+  const existingIds = new Set<string>();
+  for (const b of doc.blocks) if (b.sourceId) existingIds.add(b.sourceId);
+  for (const b of doc.unscheduled ?? []) if (b.sourceId) existingIds.add(b.sourceId);
+
+  const selected = selectForDay(tasks, doc.date, today);
+  const blocks = [...doc.blocks];
+  const unscheduled = [...(doc.unscheduled ?? [])];
+
+  for (const task of selected) {
+    if (existingIds.has(task.id)) continue;
+    existingIds.add(task.id);
+    const { block, place } = mapTask(task, { startHour: doc.startHour, endHour: doc.endHour });
+    if (place === 'grid') blocks.push(block);
+    else unscheduled.push(block);
+  }
+
+  return { ...doc, blocks, unscheduled };
 }
