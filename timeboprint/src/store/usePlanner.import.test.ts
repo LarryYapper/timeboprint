@@ -80,6 +80,30 @@ describe('auto-import', () => {
   });
 });
 
+describe('manual refresh', () => {
+  it('re-imports the open day even after it was already imported', async () => {
+    fetchMock.mockResolvedValue([timed('new1', '2026-06-07')]);
+    usePlanner.getState().updateSettings({ todoistToken: 'TOK' });
+    usePlanner.setState({
+      doc: {
+        date: '2026-06-07', startHour: 6, endHour: 23, title: 't', quote: 'q',
+        blocks: [], unscheduled: [], todoistImportedAt: '2026-06-06T00:00:00.000Z',
+      },
+    });
+
+    usePlanner.getState().refreshImport();
+    await vi.waitFor(() =>
+      expect(usePlanner.getState().doc!.blocks.some((b) => b.sourceId === 'new1')).toBe(true),
+    );
+  });
+
+  it('is a no-op when there is no open day', () => {
+    usePlanner.setState({ doc: null });
+    usePlanner.getState().refreshImport();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 function trayBlock(id: string): Block {
   return { id, label: id, startMin: 360, endMin: 390, colStart: 0, colSpan: 2, color: '#ccc', source: 'todoist', sourceId: id };
 }

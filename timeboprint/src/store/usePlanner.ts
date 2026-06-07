@@ -28,6 +28,7 @@ interface PlannerState {
   setRange: (startHour: number, endHour: number) => void;
   setText: (patch: { title?: string; quote?: string }) => void;
   runImport: (date: string) => Promise<void>;
+  refreshImport: () => void;
   scheduleFromTray: (id: string, to: { startMin: number; colStart: number }) => void;
   discardFromTray: (id: string) => void;
   dismissImportError: () => void;
@@ -141,6 +142,14 @@ export const usePlanner = create<PlannerState>((set, get) => ({
         importError: e instanceof TodoistError ? e.message : 'Todoist import failed.',
       });
     }
+  },
+
+  // Manual re-fetch for the open day, bypassing the once-per-day guard in openDate.
+  // mergeImport dedups by sourceId, so existing tasks are not duplicated; new (or
+  // previously-cleared) tasks are pulled in.
+  refreshImport: () => {
+    const doc = get().doc;
+    if (doc) void get().runImport(doc.date);
   },
 
   dismissImportError: () => set({ importError: null }),

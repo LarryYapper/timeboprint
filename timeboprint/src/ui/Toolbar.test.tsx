@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Toolbar } from './Toolbar';
 import { usePlanner } from '../store/usePlanner';
+import { DEFAULT_SETTINGS } from '../constants';
 
 beforeEach(() => { localStorage.clear(); usePlanner.getState().openDate('2026-06-03'); });
 
@@ -39,5 +40,27 @@ describe('Toolbar import status', () => {
     expect(screen.getByText('Todoist rejected the token.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /dismiss/i }));
     expect(usePlanner.getState().importError).toBeNull();
+  });
+});
+
+describe('Toolbar Todoist refresh', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    usePlanner.setState({ settings: DEFAULT_SETTINGS });
+    usePlanner.getState().openDate('2026-06-07');
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('hides the refresh button when no token is set', () => {
+    render(<Toolbar />);
+    expect(screen.queryByRole('button', { name: /todoist/i })).toBeNull();
+  });
+
+  it('shows the refresh button when a token is set and triggers a re-import on click', async () => {
+    usePlanner.getState().updateSettings({ todoistToken: 'TOK' });
+    const spy = vi.spyOn(usePlanner.getState(), 'refreshImport').mockImplementation(() => {});
+    render(<Toolbar />);
+    await userEvent.click(screen.getByRole('button', { name: /todoist/i }));
+    expect(spy).toHaveBeenCalled();
   });
 });
