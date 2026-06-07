@@ -9,6 +9,7 @@ import { usePlanner } from './usePlanner';
 import { fetchAllTasks, TodoistError } from '../integrations/todoist';
 import type { TodoistTask } from '../integrations/todoist';
 import { DEFAULT_SETTINGS } from '../constants';
+import type { Block, DayDoc } from '../core/model';
 
 const fetchMock = vi.mocked(fetchAllTasks);
 
@@ -60,5 +61,36 @@ describe('auto-import', () => {
     usePlanner.getState().openDate('2026-06-07');
     await vi.waitFor(() => expect(usePlanner.getState().importError).toBe('nope'));
     expect(usePlanner.getState().doc!.todoistImportedAt).toBeUndefined();
+  });
+});
+
+function trayBlock(id: string): Block {
+  return { id, label: id, startMin: 360, endMin: 390, colStart: 0, colSpan: 2, color: '#ccc', source: 'todoist', sourceId: id };
+}
+
+describe('tray actions', () => {
+  beforeEach(() => {
+    const doc: DayDoc = {
+      date: '2026-06-07', startHour: 6, endHour: 23, title: 't', quote: 'q',
+      blocks: [], unscheduled: [trayBlock('a'), trayBlock('b')],
+    };
+    usePlanner.setState({ doc });
+  });
+
+  it('scheduleFromTray moves a block to the grid with snapped start/clamped column', () => {
+    usePlanner.getState().scheduleFromTray('a', { startMin: 547, colStart: 1 });
+    const doc = usePlanner.getState().doc!;
+    expect(doc.unscheduled!.map((b) => b.id)).toEqual(['b']);
+    const placed = doc.blocks.find((b) => b.id === 'a')!;
+    expect(placed.startMin).toBe(540); // 547 snapped to 540
+    expect(placed.endMin).toBe(570);   // 30-min duration preserved
+    expect(placed.colStart).toBe(1);
+  });
+
+  it('discardFromTray removes a block without placing it', () => {
+    usePlanner.getState().discardFromTray('a');
+    const doc = usePlanner.getState().doc!;
+    expect(doc.unscheduled!.map((b) => b.id)).toEqual(['b']);
+    expect(doc.blocks).toHaveLength(0);
   });
 });
