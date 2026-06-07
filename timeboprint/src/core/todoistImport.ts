@@ -1,4 +1,8 @@
+import { nanoid } from 'nanoid';
+import { snapMinutes } from './time';
+import type { Block } from './model';
 import type { TodoistTask } from '../integrations/todoist';
+import { TASK_PALETTE } from '../constants';
 
 /**
  * Keep a task when its due date equals plannerDate, or — only when plannerDate is
@@ -17,4 +21,49 @@ export function selectForDay(
     if (plannerDate === today && due < today) return true; // overdue, on today's page
     return false;
   });
+}
+
+export interface HourRange {
+  startHour: number;
+  endHour: number;
+}
+
+const DEFAULT_DURATION_MIN = 30;
+
+function durationMin(task: TodoistTask): number {
+  if (!task.duration) return DEFAULT_DURATION_MIN;
+  const raw = task.duration.unit === 'hour' ? task.duration.amount * 60 : task.duration.amount;
+  return snapMinutes(raw) || DEFAULT_DURATION_MIN;
+}
+
+/**
+ * Map one selected task to a Block plus its placement.
+ * Timed (`due.datetime`) tasks whose local start falls inside the planner hour
+ * range go on the grid; everything else goes to the tray. The placeholder color
+ * is replaced by the store's recolor pass once a block is on the grid.
+ */
+export function mapTask(task: TodoistTask, range: HourRange): { block: Block; place: 'grid' | 'tray' } {
+  const base: Omit<Block, 'startMin' | 'endMin'> = {
+    id: nanoid(),
+    label: task.content,
+    source: 'todoist',
+    sourceId: task.id,
+    color: TASK_PALETTE[0],
+    colStart: 0,
+    colSpan: 2,
+  };
+
+  const rangeStart = range.startHour * 60;
+  const rangeEnd = (range.endHour + 1) * 60; // exclusive upper bound
+
+  if (task.due?.datetime) {
+    const d = new Date(task.due.datetime); // parsed in the browser's local timezone
+    const startMin = snapMinutes(d.getHours() * 60 + d.getMinutes());
+    if (startMin >= rangeStart && startMin < rangeEnd) {
+      return { block: { ...base, startMin, endMin: startMin + durationMin(task) }, place: 'grid' };
+    }
+  }
+
+  // Untimed, or timed-but-out-of-range: tray, sized for when it is later dragged out.
+  return { block: { ...base, startMin: rangeStart, endMin: rangeStart + DEFAULT_DURATION_MIN }, place: 'tray' };
 }
