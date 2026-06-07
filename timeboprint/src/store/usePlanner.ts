@@ -59,7 +59,7 @@ export const usePlanner = create<PlannerState>((set, get) => ({
     const settings = get().settings;
     const doc = loadDay(date) ?? newDay(date, settings);
     saveDay(doc);
-    set({ doc, selectedId: null, colorMap: recolor(doc, settings), importError: null });
+    set({ doc, selectedId: null, colorMap: recolor(doc, settings), importError: null, importing: false });
     if (settings.todoistToken && !doc.todoistImportedAt) {
       void get().runImport(date);
     }
