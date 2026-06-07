@@ -6,6 +6,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const setRange = usePlanner((s) => s.setRange);
   const setText = usePlanner((s) => s.setText);
   const openDate = usePlanner((s) => s.openDate);
+  const settings = usePlanner((s) => s.settings);
+  const updateSettings = usePlanner((s) => s.updateSettings);
   if (!doc) return null;
 
   function download() {
@@ -34,6 +36,18 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <label>Title <input value={doc.title} onChange={(e) => setText({ title: e.target.value })} /></label>
         <br />
         <label>Quote <textarea value={doc.quote} onChange={(e) => setText({ quote: e.target.value })} /></label>
+        <br />
+        <label>Todoist API token{' '}
+          <input
+            aria-label="Todoist API token"
+            type="password"
+            value={settings.todoistToken ?? ''}
+            onChange={(e) => updateSettings({ todoistToken: e.target.value })}
+          />
+        </label>
+        <div style={{ fontSize: 11, color: '#666' }}>
+          Todoist → Settings → Integrations → Developer → API token.
+        </div>
 
         <hr />
         <button onClick={download}>Export backup</button>
