@@ -140,6 +140,32 @@ export const usePlanner = create<PlannerState>((set, get) => ({
 
   dismissImportError: () => set({ importError: null }),
 
-  scheduleFromTray: () => {},
-  discardFromTray: () => {},
+  scheduleFromTray: (id, to) => {
+    const { doc, settings } = get();
+    if (!doc?.unscheduled) return;
+    const block = doc.unscheduled.find((b) => b.id === id);
+    if (!block) return;
+    const startMin = snapMinutes(to.startMin);
+    const dur = block.endMin - block.startMin;
+    const placed: Block = {
+      ...block,
+      startMin,
+      endMin: startMin + dur,
+      colStart: clamp(to.colStart, 0, COLS - block.colSpan),
+    };
+    const next: DayDoc = {
+      ...doc,
+      blocks: [...doc.blocks, placed],
+      unscheduled: doc.unscheduled.filter((b) => b.id !== id),
+    };
+    commit(set, next, settings);
+    set({ selectedId: placed.id });
+  },
+
+  discardFromTray: (id) => {
+    const { doc, settings } = get();
+    if (!doc?.unscheduled) return;
+    const next: DayDoc = { ...doc, unscheduled: doc.unscheduled.filter((b) => b.id !== id) };
+    commit(set, next, settings);
+  },
 }));
