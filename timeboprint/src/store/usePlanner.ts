@@ -129,7 +129,7 @@ export const usePlanner = create<PlannerState>((set, get) => ({
       }
       const merged = { ...mergeImport(current, tasks, todayISO()), todoistImportedAt: new Date().toISOString() };
       saveDay(merged);
-      set({ doc: merged, colorMap: recolor(merged, settings), importing: false });
+      set({ doc: merged, colorMap: recolor(merged, get().settings), importing: false });
     } catch (e) {
       set({
         importing: false,
