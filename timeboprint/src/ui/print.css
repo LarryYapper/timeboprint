@@ -4,7 +4,8 @@
   .no-print, .toolbar { display: none !important; }
   /* Collapse the on-screen stage so the sheet prints as a plain full page. */
   .stage { display: block !important; padding: 0 !important; }
-  .page { width: 210mm; height: 297mm; margin: 0; box-shadow: none; }
+  html, body { height: auto; }
+  .page { width: 210mm; height: 297mm; margin: 0; box-shadow: none; overflow: hidden; }
   /* Force background colors to print */
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   /* Hide selection outlines and resize handles in print */
