@@ -1,53 +1,38 @@
-import { useRef } from 'react';
 import type { Block } from '../core/model';
+import { minutesFromPoint, type Segment } from '../core/layout';
 import { usePlanner } from '../store/usePlanner';
 
 interface Props {
   block: Block;
+  segments: Segment[];
   startHour: number;
+  endHour: number;
   rowH: number;
-  totalMin: number;
   refNumber?: number;
 }
 
-type Mode = 'move' | 'n' | 's' | 'e' | 'w';
+type Edge = 'move' | 'start' | 'end';
 
-export function BlockView({ block, startHour, rowH, refNumber }: Props) {
+export function BlockView({ block, segments, startHour, endHour, rowH, refNumber }: Props) {
   const color = usePlanner((s) => s.colorMap[block.id] ?? block.color);
   const selected = usePlanner((s) => s.selectedId === block.id);
   const select = usePlanner((s) => s.select);
   const move = usePlanner((s) => s.move);
   const resize = usePlanner((s) => s.resize);
   const edit = usePlanner((s) => s.edit);
-  const ref = useRef<HTMLDivElement>(null);
 
-  const top = ((block.startMin - startHour * 60) / 60) * rowH;
-  const height = ((block.endMin - block.startMin) / 60) * rowH;
-  const left = (block.colStart / 4) * 100;
-  const width = (block.colSpan / 4) * 100;
-
-  function startDrag(mode: Mode, e: React.PointerEvent) {
+  function startDrag(edge: Edge, e: React.PointerEvent) {
     e.stopPropagation();
     e.preventDefault();
     select(block.id);
-    const startX = e.clientX, startY = e.clientY;
-    const cellW = (ref.current?.parentElement?.clientWidth ?? 1) / 4;
-    const origin = { ...block };
-
     function onMove(ev: PointerEvent) {
-      const dMin = ((ev.clientY - startY) / rowH) * 60;
-      const dCol = Math.round((ev.clientX - startX) / cellW);
-      if (mode === 'move') {
-        move(block.id, { startMin: origin.startMin + dMin, colStart: origin.colStart + dCol });
-      } else if (mode === 'n') {
-        resize(block.id, { startMin: origin.startMin + dMin });
-      } else if (mode === 's') {
-        resize(block.id, { endMin: origin.endMin + dMin });
-      } else if (mode === 'e') {
-        resize(block.id, { colSpan: origin.colSpan + dCol });
-      } else if (mode === 'w') {
-        resize(block.id, { colStart: origin.colStart + dCol, colSpan: origin.colSpan - dCol });
-      }
+      const layer = document.querySelector('.blocks');
+      if (!layer) return;
+      const rect = layer.getBoundingClientRect();
+      const min = minutesFromPoint(ev.clientX, ev.clientY, rect, startHour, endHour, rowH);
+      if (edge === 'move') move(block.id, { startMin: min, colStart: 0 });
+      else if (edge === 'start') resize(block.id, { startMin: min });
+      else resize(block.id, { endMin: min + 15 }); // include the quarter under the pointer
     }
     function onUp() {
       window.removeEventListener('pointermove', onMove);
@@ -57,43 +42,40 @@ export function BlockView({ block, startHour, rowH, refNumber }: Props) {
     window.addEventListener('pointerup', onUp);
   }
 
-  const handle = (cursor: string, extra: React.CSSProperties): React.CSSProperties => ({
-    position: 'absolute', cursor, ...extra,
-  });
-
   return (
-    <div
-      ref={ref}
-      onPointerDown={(e) => startDrag('move', e)}
-      onDoubleClick={(e) => {
-        e.stopPropagation();
-        const next = window.prompt('Label', block.label);
-        if (next != null) edit(block.id, { label: next });
-      }}
-      style={{
-        position: 'absolute', top, height, left: `${left}%`, width: `${width}%`,
-        background: color, fontSize: 12, fontWeight: 500, color: '#111', overflow: 'hidden',
-        boxSizing: 'border-box', padding: '1px 4px', cursor: 'move',
-        outline: selected ? '2px solid #111' : 'none',
-      }}
-    >
-      {block.label}
-      {block.source === 'todoist' && block.sourceId && refNumber != null && (
-        <span
-          className="block__ref"
-          style={{ position: 'absolute', top: 0, right: 2, fontSize: 10, fontWeight: 700, color: '#111' }}
-        >
-          #{refNumber}
-        </span>
-      )}
-      {selected && (
-        <>
-          <div onPointerDown={(e) => startDrag('n', e)} style={handle('ns-resize', { top: 0, left: 0, right: 0, height: 5 })} />
-          <div onPointerDown={(e) => startDrag('s', e)} style={handle('ns-resize', { bottom: 0, left: 0, right: 0, height: 5 })} />
-          <div onPointerDown={(e) => startDrag('w', e)} style={handle('ew-resize', { top: 0, bottom: 0, left: 0, width: 5 })} />
-          <div onPointerDown={(e) => startDrag('e', e)} style={handle('ew-resize', { top: 0, bottom: 0, right: 0, width: 5 })} />
-        </>
-      )}
-    </div>
+    <>
+      {segments.map((s, i) => {
+        const height = rowH / s.laneCount;
+        const top = s.rowIndex * rowH + s.lane * height;
+        return (
+          <div
+            key={i}
+            className="block"
+            onPointerDown={(e) => startDrag('move', e)}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              const next = window.prompt('Label', block.label);
+              if (next != null) edit(block.id, { label: next });
+            }}
+            style={{
+              position: 'absolute', top, height, left: `${s.leftPct}%`, width: `${s.widthPct}%`,
+              background: color, overflow: 'hidden', boxSizing: 'border-box', cursor: 'move',
+              outline: selected ? '2px solid var(--accent)' : 'none', outlineOffset: '-1px',
+            }}
+          >
+            {s.isFirst && <span className="block__label">{block.label}</span>}
+            {s.isFirst && block.source === 'todoist' && block.sourceId && refNumber != null && (
+              <span className="block__ref">#{refNumber}</span>
+            )}
+            {selected && s.isFirst && (
+              <div className="block__handle block__handle--start" onPointerDown={(e) => startDrag('start', e)} />
+            )}
+            {selected && s.isLast && (
+              <div className="block__handle block__handle--end" onPointerDown={(e) => startDrag('end', e)} />
+            )}
+          </div>
+        );
+      })}
+    </>
   );
 }
