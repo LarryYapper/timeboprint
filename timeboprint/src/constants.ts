@@ -1,21 +1,22 @@
 import { createBlock, type Block, type Settings } from './core/model';
 
-// Muted, harmonious category colors for the skeleton (Swiss-calm).
+// Earthy, editorial-paper category colors for the skeleton.
 export const CATEGORY = {
-  sleep: '#e9e3d2',
-  meal: '#f0d9a8',
-  routineRed: '#c6593f',
-  routineGreen: '#5b7d63',
-  routineBlue: '#43618f',
-  recharge: '#e6c2ad',
-  relax: '#cdd8cf',
-  anki: '#ecdccd',
+  sleep: '#efe7d4',
+  meal: '#e3cd9a',
+  routineRed: '#b86a48',
+  routineGreen: '#5f7d5c',
+  routineBlue: '#4a6076',
+  recharge: '#dcb89a',
+  relax: '#cdd6c5',
+  anki: '#e7d8c4',
 } as const;
 
-// Distinct, print-safe palette for Todoist/manual task blocks.
+// Earthy, print-safe palette for Todoist/manual task blocks — each separable
+// for the recolor algorithm, all in the warm editorial family.
 export const TASK_PALETTE = [
-  '#e2574c', '#e8a13a', '#6ea84f', '#3f7cac', '#7a5ea6',
-  '#d97742', '#3f9a8c', '#b0405a', '#5a8fb0', '#c96e9e',
+  '#c45b3c', '#d99a3f', '#7a8c4f', '#3f7c87', '#8a6a78',
+  '#b0613a', '#4f7d63', '#a8453f', '#5a7088', '#9c6a7a',
 ];
 
 const h = (n: number) => n * 60;

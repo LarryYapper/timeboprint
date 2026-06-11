@@ -23,7 +23,7 @@ export function Planner() {
   });
 
   return (
-    <>
+    <div className="stage">
       <div className="page">
         <div className="page__title">{doc.title}</div>
         <hr className="page__rule" />
@@ -68,6 +68,6 @@ export function Planner() {
         <Legend entries={legendRows} />
       </div>
       <Tray />
-    </>
+    </div>
   );
 }
