@@ -137,7 +137,18 @@ export const usePlanner = create<PlannerState>((set, get) => ({
         return; // user navigated away; drop the result
       }
       const tasks = selectImportableTasks(allTasks, projects, settings.excludedTodoistProjects ?? []);
-      const merged = { ...mergeImport(current, tasks, todayISO(), get().importHorizon), todoistImportedAt: new Date().toISOString() };
+      // Purge tasks already on the sheet that are now excluded (e.g. Zvykovník
+      // imported before exclusion worked): fetched, but no longer importable.
+      const importableIds = new Set(tasks.map((t) => t.id));
+      const fetchedIds = new Set(allTasks.map((t) => t.id));
+      const isExcluded = (b: Block) =>
+        b.source === 'todoist' && !!b.sourceId && fetchedIds.has(b.sourceId) && !importableIds.has(b.sourceId);
+      const pruned: DayDoc = {
+        ...current,
+        blocks: current.blocks.filter((b) => !isExcluded(b)),
+        unscheduled: (current.unscheduled ?? []).filter((b) => !isExcluded(b)),
+      };
+      const merged = { ...mergeImport(pruned, tasks, todayISO(), get().importHorizon), todoistImportedAt: new Date().toISOString() };
       saveDay(merged);
       set({ doc: merged, colorMap: recolor(merged, get().settings), importing: false });
     } catch (e) {

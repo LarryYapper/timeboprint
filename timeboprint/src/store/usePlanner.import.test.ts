@@ -109,6 +109,25 @@ describe('manual refresh', () => {
     usePlanner.getState().refreshImport();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('purges already-imported tasks that now belong to an excluded project', async () => {
+    fetchMock.mockResolvedValue([timed('keep', '2026-06-07'), timed('hab', '2026-06-07', 'p-hab')]);
+    projectsMock.mockResolvedValue([{ id: 'p-hab', name: '🔄 Zvykovník' }]);
+    usePlanner.getState().updateSettings({ todoistToken: 'TOK' }); // excludes ['Zvykovník'] by default
+    usePlanner.setState({
+      doc: {
+        date: '2026-06-07', startHour: 6, endHour: 23, title: 't', quote: 'q',
+        blocks: [], unscheduled: [trayBlock('hab')], todoistImportedAt: '2026-06-06T00:00:00.000Z',
+      },
+      importHorizon: 'today',
+    });
+
+    usePlanner.getState().refreshImport();
+    await vi.waitFor(() => {
+      const ids = usePlanner.getState().doc!.unscheduled!.map((b) => b.sourceId);
+      expect(ids).not.toContain('hab'); // the stale excluded task is removed from the tray
+    });
+  });
 });
 
 describe('import horizon toggle', () => {
