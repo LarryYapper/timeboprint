@@ -8,13 +8,21 @@
   padding: 6px 10px;
   cursor: pointer;
 }
-.btn:hover:not(:disabled) { background: #f0f0f1; }
+.btn:hover:not(:disabled) { background: #f3eee2; }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
-.btn--primary:hover:not(:disabled) { filter: brightness(.95); background: var(--accent); }
+.btn--primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
 .btn--icon { padding: 6px 8px; min-width: 30px; }
 .btn--ghost { border-color: transparent; background: transparent; }
-.btn--ghost:hover:not(:disabled) { background: #ededee; }
+.btn--ghost:hover:not(:disabled) { background: #efe7d4; }
+
+/* Segmented control (Today / Tomorrow import scope) */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.seg__btn { font: 500 var(--fs-body)/1 var(--font-sans); padding: 6px 11px; border: none;
+  background: var(--paper); color: var(--ink-2); cursor: pointer; }
+.seg__btn + .seg__btn { border-left: 1px solid var(--line); }
+.seg__btn:hover:not(.is-on) { background: #f3eee2; }
+.seg__btn.is-on { background: var(--accent); color: var(--accent-contrast); }
 
 /* Inputs */
 .input {

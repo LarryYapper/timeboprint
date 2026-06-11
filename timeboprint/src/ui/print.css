@@ -2,6 +2,8 @@
   @page { size: A4 portrait; margin: 0; }
   body { margin: 0; background: #fff; }
   .no-print, .toolbar { display: none !important; }
+  /* Collapse the on-screen stage so the sheet prints as a plain full page. */
+  .stage { display: block !important; padding: 0 !important; }
   .page { width: 210mm; height: 297mm; margin: 0; box-shadow: none; }
   /* Force background colors to print */
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -10,5 +12,5 @@
 }
 @media screen {
   body { background: var(--desk); }
-  .page { box-shadow: var(--shadow-sheet); margin: 12px auto; }
+  .page { box-shadow: var(--shadow-sheet); }
 }
