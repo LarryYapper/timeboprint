@@ -3,11 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../integrations/todoist', () => ({
   fetchAllTasks: vi.fn(),
   fetchProjects: vi.fn(),
+  deleteTask: vi.fn(),
   TodoistError: class TodoistError extends Error {},
 }));
 
 import { usePlanner } from './usePlanner';
-import { fetchAllTasks, fetchProjects, TodoistError } from '../integrations/todoist';
+import { fetchAllTasks, fetchProjects, deleteTask, TodoistError } from '../integrations/todoist';
 import type { TodoistTask } from '../integrations/todoist';
 import { DEFAULT_SETTINGS } from '../constants';
 import { addDaysISO } from '../core/todoistImport';
@@ -162,5 +163,40 @@ describe('tray actions', () => {
     const doc = usePlanner.getState().doc!;
     expect(doc.unscheduled!.map((b) => b.id)).toEqual(['b']);
     expect(doc.blocks).toHaveLength(0);
+  });
+});
+
+describe('deleteFromTodoist', () => {
+  const deleteMock = vi.mocked(deleteTask);
+
+  beforeEach(() => {
+    deleteMock.mockReset();
+    localStorage.clear();
+    const doc: DayDoc = {
+      date: '2026-06-07', startHour: 6, endHour: 23, title: 't', quote: 'q',
+      blocks: [], unscheduled: [trayBlock('a'), trayBlock('b')],
+    };
+    usePlanner.setState({ doc, settings: { ...DEFAULT_SETTINGS, todoistToken: 'TOK' } });
+  });
+
+  it('calls Todoist delete with the sourceId and drops the chip on success', async () => {
+    deleteMock.mockResolvedValue(undefined);
+    await usePlanner.getState().deleteFromTodoist('a');
+    expect(deleteMock).toHaveBeenCalledWith('TOK', 'a'); // trayBlock sets sourceId = id
+    expect(usePlanner.getState().doc!.unscheduled!.map((b) => b.id)).toEqual(['b']);
+  });
+
+  it('keeps the chip and sets importError when the delete fails', async () => {
+    deleteMock.mockRejectedValue(new TodoistError('nope'));
+    await usePlanner.getState().deleteFromTodoist('a');
+    expect(usePlanner.getState().doc!.unscheduled!.map((b) => b.id)).toEqual(['a', 'b']);
+    expect(usePlanner.getState().importError).toBe('nope');
+  });
+
+  it('is a no-op without a token', async () => {
+    usePlanner.setState({ settings: { ...DEFAULT_SETTINGS, todoistToken: undefined } });
+    await usePlanner.getState().deleteFromTodoist('a');
+    expect(deleteMock).not.toHaveBeenCalled();
+    expect(usePlanner.getState().doc!.unscheduled!.map((b) => b.id)).toEqual(['a', 'b']);
   });
 });

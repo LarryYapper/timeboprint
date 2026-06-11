@@ -4,23 +4,32 @@ import type { Block, DayDoc } from './model';
 import type { TodoistTask, TodoistProject } from '../integrations/todoist';
 import { TASK_PALETTE } from '../constants';
 
-const normalizeName = (s: string) => s.trim().toLowerCase();
+// Normalize a project/exclude name to letters+numbers only (lowercased), so emoji,
+// symbols, and punctuation don't defeat matching: "🔄 Zvykovník" -> "zvykovník".
+const normalizeName = (s: string) =>
+  s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 
 /**
- * Drop tasks belonging to an excluded project. Tasks carry only a `project_id`,
- * so excluded project *names* are resolved to ids via the projects list, matched
- * exactly but case-insensitively (and trimmed). Tasks with no project_id, an empty
- * exclude list, or no matching project are all kept.
+ * Drop tasks belonging to an excluded project. Tasks carry only a `project_id`, so
+ * excluded project *names* are resolved to ids via the projects list. Matching is
+ * normalized (emoji/symbol/punctuation-insensitive, lowercased) and by substring, so
+ * "Zvykovník" excludes "🔄 Zvykovník". Tasks with no project_id, an empty exclude list,
+ * or no matching project are all kept.
  */
 export function selectImportableTasks(
   tasks: TodoistTask[],
   projects: TodoistProject[],
   excludedNames: string[],
 ): TodoistTask[] {
-  const excluded = new Set(excludedNames.map(normalizeName).filter(Boolean));
-  if (excluded.size === 0) return tasks;
+  const entries = excludedNames.map(normalizeName).filter(Boolean);
+  if (entries.length === 0) return tasks;
   const excludedIds = new Set(
-    projects.filter((p) => excluded.has(normalizeName(p.name))).map((p) => p.id),
+    projects
+      .filter((p) => {
+        const name = normalizeName(p.name);
+        return entries.some((e) => name.includes(e));
+      })
+      .map((p) => p.id),
   );
   if (excludedIds.size === 0) return tasks;
   return tasks.filter((t) => !t.project_id || !excludedIds.has(t.project_id));

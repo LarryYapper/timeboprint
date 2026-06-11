@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchAllTasks, fetchProjects, TodoistError } from './todoist';
+import { fetchAllTasks, fetchProjects, deleteTask, TodoistError } from './todoist';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -84,5 +84,29 @@ describe('fetchProjects', () => {
   it('throws TodoistError on a non-2xx response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({}, false, 500)));
     await expect(fetchProjects('T')).rejects.toBeInstanceOf(TodoistError);
+  });
+});
+
+describe('deleteTask', () => {
+  it('sends a DELETE with the bearer token to the task endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 } as Response);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await deleteTask('TOKEN123', 'task-9');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/api/v1/tasks/task-9');
+    expect((init as RequestInit).method).toBe('DELETE');
+    expect((init as RequestInit).headers).toMatchObject({ Authorization: 'Bearer TOKEN123' });
+  });
+
+  it('throws TodoistError on a non-2xx response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 403 } as Response));
+    await expect(deleteTask('bad', 'x')).rejects.toBeInstanceOf(TodoistError);
+  });
+
+  it('throws TodoistError on a network failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    await expect(deleteTask('T', 'x')).rejects.toBeInstanceOf(TodoistError);
   });
 });
