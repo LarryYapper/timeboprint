@@ -26,22 +26,30 @@ export function selectImportableTasks(
   return tasks.filter((t) => !t.project_id || !excludedIds.has(t.project_id));
 }
 
+export type ImportHorizon = 'today' | 'tomorrow';
+
+/** Add `delta` days to a YYYY-MM-DD string using local date components. */
+export function addDaysISO(date: string, delta: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + delta);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
 /**
- * Keep a task when its due date equals plannerDate, or — only when plannerDate is
- * today — when its due date is before today (overdue). Tasks with no due date are dropped.
- * Dates are compared as YYYY-MM-DD strings (lexical compare is correct for that format).
+ * Keep a task when its due date is on or before the horizon cutoff, measured from
+ * the real `today`: `today` (Today mode) or `today + 1` (Tomorrow mode). Overdue is
+ * always included (due < today ≤ cutoff). Tasks with no due date are dropped.
+ * Dates compare as YYYY-MM-DD strings (lexical compare is correct for that format).
  */
-export function selectForDay(
+export function selectForImport(
   tasks: TodoistTask[],
-  plannerDate: string,
   today: string,
+  horizon: ImportHorizon,
 ): TodoistTask[] {
+  const cutoff = horizon === 'tomorrow' ? addDaysISO(today, 1) : today;
   return tasks.filter((t) => {
     const due = t.due?.date;
-    if (!due) return false;
-    if (due === plannerDate) return true;
-    if (plannerDate === today && due < today) return true; // overdue, on today's page
-    return false;
+    return !!due && due <= cutoff;
   });
 }
 
@@ -60,11 +68,13 @@ function durationMin(task: TodoistTask): number {
 
 /**
  * Map one selected task to a Block plus its placement.
- * Timed (`due.datetime`) tasks whose local start falls inside the planner hour
- * range go on the grid; everything else goes to the tray. The placeholder color
- * is replaced by the store's recolor pass once a block is on the grid.
+ * A task lands on the grid only when it is timed (`due.datetime`), its local start
+ * falls inside the planner hour range, AND it is due on `sheetDate` (the open day).
+ * Everything else — untimed, out-of-range, or carry-over from an earlier day — goes
+ * to the tray. The placeholder color is replaced by the store's recolor pass once a
+ * block is on the grid.
  */
-export function mapTask(task: TodoistTask, range: HourRange): { block: Block; place: 'grid' | 'tray' } {
+export function mapTask(task: TodoistTask, range: HourRange, sheetDate: string): { block: Block; place: 'grid' | 'tray' } {
   const base: Omit<Block, 'startMin' | 'endMin'> = {
     id: nanoid(),
     label: task.content,
@@ -78,7 +88,7 @@ export function mapTask(task: TodoistTask, range: HourRange): { block: Block; pl
   const rangeStart = range.startHour * 60;
   const rangeEnd = (range.endHour + 1) * 60; // exclusive upper bound
 
-  if (task.due?.datetime) {
+  if (task.due?.datetime && task.due.date === sheetDate) {
     const d = new Date(task.due.datetime); // parsed in the browser's local timezone
     const startMin = snapMinutes(d.getHours() * 60 + d.getMinutes());
     if (startMin >= rangeStart && startMin < rangeEnd) {
@@ -95,19 +105,19 @@ export function mapTask(task: TodoistTask, range: HourRange): { block: Block; pl
  * (deduplicated by sourceId across both blocks and the tray). Pure: returns a new
  * DayDoc and never mutates or removes existing entries.
  */
-export function mergeImport(doc: DayDoc, tasks: TodoistTask[], today: string): DayDoc {
+export function mergeImport(doc: DayDoc, tasks: TodoistTask[], today: string, horizon: ImportHorizon): DayDoc {
   const existingIds = new Set<string>();
   for (const b of doc.blocks) if (b.sourceId) existingIds.add(b.sourceId);
   for (const b of doc.unscheduled ?? []) if (b.sourceId) existingIds.add(b.sourceId);
 
-  const selected = selectForDay(tasks, doc.date, today);
+  const selected = selectForImport(tasks, today, horizon);
   const blocks = [...doc.blocks];
   const unscheduled = [...(doc.unscheduled ?? [])];
 
   for (const task of selected) {
     if (existingIds.has(task.id)) continue;
     existingIds.add(task.id);
-    const { block, place } = mapTask(task, { startHour: doc.startHour, endHour: doc.endHour });
+    const { block, place } = mapTask(task, { startHour: doc.startHour, endHour: doc.endHour }, doc.date);
     if (place === 'grid') blocks.push(block);
     else unscheduled.push(block);
   }

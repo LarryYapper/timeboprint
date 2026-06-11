@@ -10,7 +10,13 @@ import { usePlanner } from './usePlanner';
 import { fetchAllTasks, fetchProjects, TodoistError } from '../integrations/todoist';
 import type { TodoistTask } from '../integrations/todoist';
 import { DEFAULT_SETTINGS } from '../constants';
+import { addDaysISO } from '../core/todoistImport';
 import type { Block, DayDoc } from '../core/model';
+
+function realTodayISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 const fetchMock = vi.mocked(fetchAllTasks);
 const projectsMock = vi.mocked(fetchProjects);
@@ -101,6 +107,30 @@ describe('manual refresh', () => {
     usePlanner.setState({ doc: null });
     usePlanner.getState().refreshImport();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('import horizon toggle', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    usePlanner.setState({ doc: null, importHorizon: 'today', settings: DEFAULT_SETTINGS });
+  });
+
+  it('defaults to today', () => {
+    expect(usePlanner.getState().importHorizon).toBe('today');
+  });
+
+  it('setImportHorizon("tomorrow") sets the field and jumps the sheet to tomorrow', () => {
+    usePlanner.getState().setImportHorizon('tomorrow');
+    expect(usePlanner.getState().importHorizon).toBe('tomorrow');
+    expect(usePlanner.getState().doc!.date).toBe(addDaysISO(realTodayISO(), 1));
+  });
+
+  it('setImportHorizon("today") jumps the sheet back to today', () => {
+    usePlanner.getState().setImportHorizon('tomorrow');
+    usePlanner.getState().setImportHorizon('today');
+    expect(usePlanner.getState().importHorizon).toBe('today');
+    expect(usePlanner.getState().doc!.date).toBe(realTodayISO());
   });
 });
 
