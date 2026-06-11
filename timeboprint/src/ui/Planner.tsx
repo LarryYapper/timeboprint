@@ -3,6 +3,7 @@ import { BlockView } from './BlockView';
 import { Legend } from './Legend';
 import { Tray } from './Tray';
 import { numberTodoistTasks } from '../core/barcode';
+import { layoutDay, type Segment } from '../core/layout';
 import './planner.css';
 
 const ROW_H = 34; // keep in sync with --row-h
@@ -12,8 +13,14 @@ export function Planner() {
   if (!doc) return null;
   const hours: number[] = [];
   for (let h = doc.startHour; h <= doc.endHour; h++) hours.push(h);
-  const totalMin = (doc.endHour - doc.startHour + 1) * 60;
   const gridHeight = hours.length * ROW_H;
+
+  const segsByBlock = new Map<string, Segment[]>();
+  for (const s of layoutDay(doc.blocks, doc.startHour, doc.endHour)) {
+    const arr = segsByBlock.get(s.blockId);
+    if (arr) arr.push(s);
+    else segsByBlock.set(s.blockId, [s]);
+  }
 
   const taskRefs = numberTodoistTasks(doc.blocks);
   const refMap = new Map(taskRefs.map((t) => [t.id, t.n]));
@@ -31,8 +38,8 @@ export function Planner() {
         <div className="page__quote">{doc.quote}</div>
 
         <div className="colhead">
-          {['00', '15', '30', '45'].map((c, i) => (
-            <div key={c}>:{c}<span className="mid"> &nbsp;:{['07','22','37','52'][i]}</span></div>
+          {['00', '15', '30', '45'].map((c) => (
+            <div key={c}>:{c}</div>
           ))}
         </div>
 
@@ -44,9 +51,6 @@ export function Planner() {
                 {[1, 2, 3].map((n) => (
                   <div key={`c${n}`} className="col" style={{ left: `${(n / 4) * 100}%` }} />
                 ))}
-                {[0.5, 1.5, 2.5, 3.5].map((n) => (
-                  <div key={`m${n}`} className="col mid" style={{ left: `${(n / 4) * 100}%` }} />
-                ))}
               </div>
             </div>
           ))}
@@ -56,9 +60,10 @@ export function Planner() {
               <BlockView
                 key={b.id}
                 block={b}
+                segments={segsByBlock.get(b.id) ?? []}
                 startHour={doc.startHour}
+                endHour={doc.endHour}
                 rowH={ROW_H}
-                totalMin={totalMin}
                 refNumber={refMap.get(b.id)}
               />
             ))}

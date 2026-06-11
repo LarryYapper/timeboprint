@@ -1,17 +1,22 @@
 import { usePlanner } from '../store/usePlanner';
+import { minutesFromPoint } from '../core/layout';
 
 const ROW_H = 34; // keep in sync with --row-h in planner.css (and Planner.tsx)
 
 /**
  * Screen-only panel of imported-but-unplaced tasks. Each chip can be dragged onto
- * the grid: on pointer release over the `.blocks` layer we invert its geometry to a
- * startMin/colStart and hand it to the store. A discard control drops a task.
+ * the grid: on pointer release over the `.blocks` layer we map the point to a start
+ * time (row → hour, x → quarter) and hand it to the store. ✕ drops the task from this
+ * sheet only; 🗑 deletes it in Todoist.
  */
 export function Tray() {
   const unscheduled = usePlanner((s) => s.doc?.unscheduled ?? []);
   const startHour = usePlanner((s) => s.doc?.startHour ?? 0);
+  const endHour = usePlanner((s) => s.doc?.endHour ?? 23);
   const schedule = usePlanner((s) => s.scheduleFromTray);
   const discard = usePlanner((s) => s.discardFromTray);
+  const deleteFromTodoist = usePlanner((s) => s.deleteFromTodoist);
+  const token = usePlanner((s) => s.settings.todoistToken);
 
   if (unscheduled.length === 0) return null;
 
@@ -25,9 +30,8 @@ export function Tray() {
       if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) {
         return; // released outside the grid: leave the task in the tray
       }
-      const startMin = startHour * 60 + ((ev.clientY - rect.top) / ROW_H) * 60;
-      const colStart = Math.floor(((ev.clientX - rect.left) / rect.width) * 4);
-      schedule(id, { startMin, colStart });
+      const startMin = minutesFromPoint(ev.clientX, ev.clientY, rect, startHour, endHour, ROW_H);
+      schedule(id, { startMin, colStart: 0 });
     }
     window.addEventListener('pointerup', onUp);
   }
@@ -39,14 +43,28 @@ export function Tray() {
         {unscheduled.map((b) => (
           <div key={b.id} className="tray__chip" onPointerDown={(e) => onChipPointerDown(b.id, e)}>
             <span className="tray__label">{b.label}</span>
-            <button
-              aria-label={`Discard ${b.label}`}
-              className="tray__discard"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => discard(b.id)}
-            >
-              ✕
-            </button>
+            <span className="tray__actions">
+              {token && b.source === 'todoist' && b.sourceId && (
+                <button
+                  aria-label={`Delete ${b.label} from Todoist`}
+                  title="Delete in Todoist"
+                  className="tray__delete"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => deleteFromTodoist(b.id)}
+                >
+                  🗑
+                </button>
+              )}
+              <button
+                aria-label={`Discard ${b.label}`}
+                title="Remove from this sheet"
+                className="tray__discard"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => discard(b.id)}
+              >
+                ✕
+              </button>
+            </span>
           </div>
         ))}
       </div>

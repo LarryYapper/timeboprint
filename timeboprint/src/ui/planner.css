@@ -24,12 +24,21 @@
 .grid__row { display: flex; height: var(--row-h); border-bottom: 1px solid var(--line); }
 .grid__row:last-child { border-bottom: none; }
 .grid__hour { width: var(--label-w); display: flex; align-items: center; justify-content: center;
-  font-weight: 500; color: var(--ink-2); border-right: 1px solid var(--line); }
+  font-family: var(--font-serif); font-size: 14px; font-weight: 700; color: var(--accent);
+  border-right: 1px solid var(--line); }
 .grid__cells { position: relative; flex: 1; }
 .grid__cells .col { position: absolute; top: 0; bottom: 0; border-right: 1px solid var(--line-quarter); }
-.grid__cells .col.mid { border-right: 1px dotted var(--line-quarter); }
 .blocks { position: absolute; top: 0; left: var(--label-w); right: 0; bottom: 0; pointer-events: none; }
 .blocks > * { pointer-events: auto; }
+
+/* Block segments (quarter grid) */
+.block { font-family: var(--font-sans); }
+.block__label { display: inline-block; font-size: 11px; font-weight: 500; line-height: 1.15;
+  padding: 1px 4px; color: var(--ink); white-space: nowrap; }
+.block__ref { position: absolute; top: 0; right: 2px; font-size: 9px; font-weight: 700; color: var(--ink); }
+.block__handle { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.block__handle--start { left: 0; }
+.block__handle--end { right: 0; }
 .barcode { display: block; }
 .legend { margin-top: 10px; font-family: var(--font-sans); font-size: var(--fs-micro); }
 .legend__title { font-weight: 700; text-transform: uppercase; letter-spacing: var(--tracking-caps);
@@ -50,6 +59,7 @@
   cursor: grab; font-size: var(--fs-body); color: var(--ink); }
 .tray__chip:hover { border-color: var(--ink-3); }
 .tray__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tray__discard { border: none; background: transparent; cursor: pointer; font-size: var(--fs-micro);
-  line-height: 1; padding: 2px 4px; border-radius: 999px; color: var(--ink-3); flex: 0 0 auto; }
-.tray__discard:hover { color: var(--ink); background: #efe7d4; }
+.tray__actions { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.tray__discard, .tray__delete { border: none; background: transparent; cursor: pointer;
+  font-size: var(--fs-micro); line-height: 1; padding: 2px 4px; border-radius: 999px; color: var(--ink-3); }
+.tray__discard:hover, .tray__delete:hover { color: var(--ink); background: #efe7d4; }
