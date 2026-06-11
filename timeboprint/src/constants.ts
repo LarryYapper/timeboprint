@@ -1,22 +1,21 @@
 import { createBlock, type Block, type Settings } from './core/model';
 
-// 6.0 category colors (sampled from the template).
+// Muted, harmonious category colors for the skeleton (Swiss-calm).
 export const CATEGORY = {
-  sleep: '#ffe08a',
-  meal: '#ffd56b',
-  routineRed: '#e0492f',
-  routineGreen: '#4f7d4f',
-  routineBlue: '#3f6fd0',
-  recharge: '#f6b89e',
-  relax: '#cfe0d6',
-  anki: '#fbe3d4',
+  sleep: '#e9e3d2',
+  meal: '#f0d9a8',
+  routineRed: '#c6593f',
+  routineGreen: '#5b7d63',
+  routineBlue: '#43618f',
+  recharge: '#e6c2ad',
+  relax: '#cdd8cf',
+  anki: '#ecdccd',
 } as const;
 
-// Vibrant, print-friendly palette for Todoist/manual task blocks.
-// Chosen to contrast with the muted skeleton colors above.
+// Distinct, print-safe palette for Todoist/manual task blocks.
 export const TASK_PALETTE = [
-  '#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93',
-  '#ff924c', '#52a675', '#c5283d', '#2ec4b6', '#e36bae',
+  '#e2574c', '#e8a13a', '#6ea84f', '#3f7cac', '#7a5ea6',
+  '#d97742', '#3f9a8c', '#b0405a', '#5a8fb0', '#c96e9e',
 ];
 
 const h = (n: number) => n * 60;
