@@ -25,8 +25,9 @@ export function Planner() {
   return (
     <>
       <div className="page">
-        <div className="page__title"><span>{doc.title}</span></div>
-        <div className="page__date">………………  ………  {doc.date.slice(0, 4)}</div>
+        <div className="page__title">{doc.title}</div>
+        <hr className="page__rule" />
+        <div className="page__date"><span>Date</span><span className="blank" /><span>{doc.date.slice(0, 4)}</span></div>
         <div className="page__quote">{doc.quote}</div>
 
         <div className="colhead">
