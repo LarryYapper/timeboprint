@@ -153,6 +153,16 @@ describe('selectImportableTasks', () => {
     expect(out.map((t) => t.id)).toEqual(['a']);
   });
 
+  it('matches across emoji/symbol prefixes (substring, normalized)', () => {
+    const emojiProjects: TodoistProject[] = [
+      { id: 'p-work', name: 'Work' },
+      { id: 'p-hab', name: '🔄 Zvykovník' },
+    ];
+    const tasks = [withProject('a', 'p-work'), withProject('b', 'p-hab')];
+    const out = selectImportableTasks(tasks, emojiProjects, ['Zvykovník']);
+    expect(out.map((t) => t.id)).toEqual(['a']);
+  });
+
   it('keeps everything when the exclude list is empty', () => {
     const tasks = [withProject('a', 'p-work'), withProject('b', 'p-hab')];
     expect(selectImportableTasks(tasks, projects, []).map((t) => t.id)).toEqual(['a', 'b']);

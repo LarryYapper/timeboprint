@@ -7,7 +7,7 @@ import { assignColors } from '../core/colors';
 import { snapMinutes, clamp, COLS } from '../core/time';
 import { DEFAULT_SETTINGS } from '../constants';
 import { loadDay, loadSettings, saveDay, saveSettings } from '../persistence/storage';
-import { fetchAllTasks, fetchProjects, TodoistError } from '../integrations/todoist';
+import { fetchAllTasks, fetchProjects, deleteTask, TodoistError } from '../integrations/todoist';
 import { mergeImport, selectImportableTasks, addDaysISO, type ImportHorizon } from '../core/todoistImport';
 
 interface PlannerState {
@@ -33,6 +33,7 @@ interface PlannerState {
   setImportHorizon: (horizon: ImportHorizon) => void;
   scheduleFromTray: (id: string, to: { startMin: number; colStart: number }) => void;
   discardFromTray: (id: string) => void;
+  deleteFromTodoist: (id: string) => Promise<void>;
   dismissImportError: () => void;
 }
 
@@ -193,5 +194,20 @@ export const usePlanner = create<PlannerState>((set, get) => ({
     if (!doc?.unscheduled) return;
     const next: DayDoc = { ...doc, unscheduled: doc.unscheduled.filter((b) => b.id !== id) };
     commit(set, next, settings);
+  },
+
+  // Permanently delete the tray task's Todoist source, then drop it from the tray.
+  // No-op for non-todoist chips or when no token is set; errors surface in the bar.
+  deleteFromTodoist: async (id) => {
+    const { doc, settings } = get();
+    const block = doc?.unscheduled?.find((b) => b.id === id);
+    if (!doc?.unscheduled || !block?.sourceId || block.source !== 'todoist' || !settings.todoistToken) return;
+    try {
+      await deleteTask(settings.todoistToken, block.sourceId);
+      const next: DayDoc = { ...doc, unscheduled: doc.unscheduled.filter((b) => b.id !== id) };
+      commit(set, next, settings);
+    } catch (e) {
+      set({ importError: e instanceof TodoistError ? e.message : 'Todoist delete failed.' });
+    }
   },
 }));

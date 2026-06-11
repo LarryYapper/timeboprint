@@ -70,3 +70,23 @@ export function fetchAllTasks(token: string): Promise<TodoistTask[]> {
 export function fetchProjects(token: string): Promise<TodoistProject[]> {
   return fetchAllPages<TodoistProject>(token, PROJECTS_URL);
 }
+
+/** Permanently delete a task in Todoist. Resolves on success (204), throws otherwise. */
+export async function deleteTask(token: string, id: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`${TASKS_URL}/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new TodoistError('Could not reach Todoist. Check your connection.');
+  }
+  if (!res.ok) {
+    throw new TodoistError(
+      res.status === 401 || res.status === 403
+        ? 'Todoist rejected the token. Check it in Settings.'
+        : `Todoist delete failed (HTTP ${res.status}).`,
+    );
+  }
+}
