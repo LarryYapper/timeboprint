@@ -72,7 +72,7 @@ export function BlockView({ block, startHour, rowH, refNumber }: Props) {
       }}
       style={{
         position: 'absolute', top, height, left: `${left}%`, width: `${width}%`,
-        background: color, fontStyle: 'italic', fontSize: 12, overflow: 'hidden',
+        background: color, fontSize: 12, fontWeight: 500, color: '#111', overflow: 'hidden',
         boxSizing: 'border-box', padding: '1px 4px', cursor: 'move',
         outline: selected ? '2px solid #111' : 'none',
       }}
@@ -81,7 +81,7 @@ export function BlockView({ block, startHour, rowH, refNumber }: Props) {
       {block.source === 'todoist' && block.sourceId && refNumber != null && (
         <span
           className="block__ref"
-          style={{ position: 'absolute', top: 0, right: 2, fontSize: 10, fontWeight: 700 }}
+          style={{ position: 'absolute', top: 0, right: 2, fontSize: 10, fontWeight: 700, color: '#111' }}
         >
           #{refNumber}
         </span>
