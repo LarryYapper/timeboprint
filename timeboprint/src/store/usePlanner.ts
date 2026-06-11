@@ -8,7 +8,7 @@ import { snapMinutes, clamp, COLS } from '../core/time';
 import { DEFAULT_SETTINGS } from '../constants';
 import { loadDay, loadSettings, saveDay, saveSettings } from '../persistence/storage';
 import { fetchAllTasks, fetchProjects, TodoistError } from '../integrations/todoist';
-import { mergeImport, selectImportableTasks } from '../core/todoistImport';
+import { mergeImport, selectImportableTasks, addDaysISO, type ImportHorizon } from '../core/todoistImport';
 
 interface PlannerState {
   doc: DayDoc | null;
@@ -17,6 +17,7 @@ interface PlannerState {
   colorMap: Record<string, string>;
   importing: boolean;
   importError: string | null;
+  importHorizon: ImportHorizon;
   openDate: (date: string) => void;
   select: (id: string | null) => void;
   addManualBlock: (at: { startMin: number; colStart: number }) => void;
@@ -29,6 +30,7 @@ interface PlannerState {
   setText: (patch: { title?: string; quote?: string }) => void;
   runImport: (date: string) => Promise<void>;
   refreshImport: () => void;
+  setImportHorizon: (horizon: ImportHorizon) => void;
   scheduleFromTray: (id: string, to: { startMin: number; colStart: number }) => void;
   discardFromTray: (id: string) => void;
   dismissImportError: () => void;
@@ -56,6 +58,7 @@ export const usePlanner = create<PlannerState>((set, get) => ({
   colorMap: {},
   importing: false,
   importError: null,
+  importHorizon: 'today',
 
   openDate: (date) => {
     const settings = get().settings;
@@ -133,7 +136,7 @@ export const usePlanner = create<PlannerState>((set, get) => ({
         return; // user navigated away; drop the result
       }
       const tasks = selectImportableTasks(allTasks, projects, settings.excludedTodoistProjects ?? []);
-      const merged = { ...mergeImport(current, tasks, todayISO()), todoistImportedAt: new Date().toISOString() };
+      const merged = { ...mergeImport(current, tasks, todayISO(), get().importHorizon), todoistImportedAt: new Date().toISOString() };
       saveDay(merged);
       set({ doc: merged, colorMap: recolor(merged, get().settings), importing: false });
     } catch (e) {
@@ -150,6 +153,15 @@ export const usePlanner = create<PlannerState>((set, get) => ({
   refreshImport: () => {
     const doc = get().doc;
     if (doc) void get().runImport(doc.date);
+  },
+
+  // Set the planning horizon and jump the open sheet to the matching day
+  // (Today → real today, Tomorrow → today + 1). Import itself stays on the
+  // explicit refresh button; openDate may auto-import once for an unstamped day.
+  setImportHorizon: (horizon) => {
+    set({ importHorizon: horizon });
+    const base = todayISO();
+    get().openDate(horizon === 'tomorrow' ? addDaysISO(base, 1) : base);
   },
 
   dismissImportError: () => set({ importError: null }),

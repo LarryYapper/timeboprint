@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { selectForDay, mapTask, mergeImport, selectImportableTasks } from './todoistImport';
+import { selectForImport, mapTask, mergeImport, selectImportableTasks } from './todoistImport';
 import type { TodoistTask, TodoistProject } from '../integrations/todoist';
 import type { DayDoc } from './model';
 
@@ -9,35 +9,42 @@ const task = (id: string, date?: string): TodoistTask => ({
   due: date ? { date } : undefined,
 });
 
-describe('selectForDay', () => {
+describe('selectForImport', () => {
   const today = '2026-06-07';
 
-  it('keeps tasks due on the planner date', () => {
-    const out = selectForDay([task('a', '2026-06-07'), task('b', '2026-06-08')], '2026-06-07', today);
-    expect(out.map((t) => t.id)).toEqual(['a']);
+  it('today horizon keeps tasks due today and overdue, drops future', () => {
+    const tasks = [task('over', '2026-06-01'), task('today', '2026-06-07'), task('tom', '2026-06-08')];
+    expect(selectForImport(tasks, today, 'today').map((t) => t.id)).toEqual(['over', 'today']);
   });
 
-  it('keeps overdue tasks only when the planner date is today', () => {
-    const overdue = task('old', '2026-06-01');
-    expect(selectForDay([overdue], '2026-06-07', today).map((t) => t.id)).toEqual(['old']);
-    expect(selectForDay([overdue], '2026-06-10', today)).toEqual([]);
+  it('tomorrow horizon also keeps tomorrow, drops the day after', () => {
+    const tasks = [
+      task('over', '2026-06-01'), task('today', '2026-06-07'),
+      task('tom', '2026-06-08'), task('after', '2026-06-09'),
+    ];
+    expect(selectForImport(tasks, today, 'tomorrow').map((t) => t.id)).toEqual(['over', 'today', 'tom']);
   });
 
-  it('drops future tasks and tasks with no due date', () => {
-    const out = selectForDay([task('future', '2026-06-09'), task('nodue')], '2026-06-07', today);
-    expect(out).toEqual([]);
+  it('crosses a month boundary for the tomorrow cutoff', () => {
+    const tasks = [task('eom', '2026-06-30'), task('som', '2026-07-01'), task('later', '2026-07-02')];
+    expect(selectForImport(tasks, '2026-06-30', 'tomorrow').map((t) => t.id)).toEqual(['eom', 'som']);
+  });
+
+  it('drops tasks with no due date', () => {
+    expect(selectForImport([task('nodue')], today, 'tomorrow')).toEqual([]);
   });
 });
 
 const RANGE = { startHour: 6, endHour: 23 };
+const SHEET = '2026-06-07';
 
 describe('mapTask', () => {
-  it('places a timed in-range task on the grid with snapped start/end', () => {
+  it('places a timed in-range task due on the sheet day on the grid with snapped start/end', () => {
     const t: TodoistTask = {
       id: 'x1', content: 'Standup',
       due: { date: '2026-06-07', datetime: '2026-06-07T09:08:00' },
     };
-    const { block, place } = mapTask(t, RANGE);
+    const { block, place } = mapTask(t, RANGE, SHEET);
     expect(place).toBe('grid');
     expect(block.startMin).toBe(9 * 60 + 15); // 09:08 snapped to 09:15
     expect(block.endMin).toBe(block.startMin + 30); // default duration
@@ -49,13 +56,13 @@ describe('mapTask', () => {
   it('honors duration in minutes and in hours', () => {
     const mins = mapTask(
       { id: 'm', content: 'm', due: { date: '2026-06-07', datetime: '2026-06-07T10:00:00' }, duration: { amount: 45, unit: 'minute' } },
-      RANGE,
+      RANGE, SHEET,
     );
     expect(mins.block.endMin - mins.block.startMin).toBe(45);
 
     const hrs = mapTask(
       { id: 'h', content: 'h', due: { date: '2026-06-07', datetime: '2026-06-07T10:00:00' }, duration: { amount: 2, unit: 'hour' } },
-      RANGE,
+      RANGE, SHEET,
     );
     expect(hrs.block.endMin - hrs.block.startMin).toBe(120);
   });
@@ -64,11 +71,18 @@ describe('mapTask', () => {
     const t: TodoistTask = {
       id: 'late', content: 'Late', due: { date: '2026-06-07', datetime: '2026-06-07T03:00:00' },
     };
-    expect(mapTask(t, RANGE).place).toBe('tray');
+    expect(mapTask(t, RANGE, SHEET).place).toBe('tray');
+  });
+
+  it('sends carry-over (timed, but due before the sheet day) to the tray', () => {
+    const t: TodoistTask = {
+      id: 'carry', content: 'Carry', due: { date: '2026-06-06', datetime: '2026-06-06T09:00:00' },
+    };
+    expect(mapTask(t, RANGE, SHEET).place).toBe('tray');
   });
 
   it('sends an untimed (date-only) task to the tray with a default size', () => {
-    const { block, place } = mapTask({ id: 'u', content: 'U', due: { date: '2026-06-07' } }, RANGE);
+    const { block, place } = mapTask({ id: 'u', content: 'U', due: { date: '2026-06-07' } }, RANGE, SHEET);
     expect(place).toBe('tray');
     expect(block.startMin).toBe(6 * 60);
     expect(block.endMin).toBe(6 * 60 + 30);
@@ -88,9 +102,21 @@ describe('mergeImport', () => {
       { id: 'timed', content: 'Timed', due: { date: '2026-06-07', datetime: '2026-06-07T09:00:00' } },
       { id: 'untimed', content: 'Untimed', due: { date: '2026-06-07' } },
     ];
-    const out = mergeImport(baseDoc(), tasks, today);
+    const out = mergeImport(baseDoc(), tasks, today, 'today');
     expect(out.blocks.map((b) => b.sourceId)).toEqual(['timed']);
     expect(out.unscheduled!.map((b) => b.sourceId)).toEqual(['untimed']);
+  });
+
+  it('on tomorrow\'s sheet, sends carry-over to the tray and tomorrow\'s timed task to the grid', () => {
+    const doc: DayDoc = { ...baseDoc(), date: '2026-06-08' };
+    const tasks: TodoistTask[] = [
+      { id: 'tom', content: 'Tom', due: { date: '2026-06-08', datetime: '2026-06-08T09:00:00' } },
+      { id: 'leftover', content: 'Left', due: { date: '2026-06-07', datetime: '2026-06-07T09:00:00' } },
+      { id: 'overdue', content: 'Over', due: { date: '2026-06-01' } },
+    ];
+    const out = mergeImport(doc, tasks, today, 'tomorrow');
+    expect(out.blocks.map((b) => b.sourceId)).toEqual(['tom']);
+    expect(out.unscheduled!.map((b) => b.sourceId)).toEqual(['leftover', 'overdue']);
   });
 
   it('skips tasks whose sourceId is already present (no duplicates)', () => {
@@ -99,14 +125,14 @@ describe('mergeImport', () => {
       blocks: [{ id: 'existing', label: 'old', startMin: 540, endMin: 570, colStart: 0, colSpan: 2, color: '#000', source: 'todoist', sourceId: 'timed' }],
     };
     const tasks: TodoistTask[] = [{ id: 'timed', content: 'dup', due: { date: '2026-06-07', datetime: '2026-06-07T09:00:00' } }];
-    const out = mergeImport(doc, tasks, today);
+    const out = mergeImport(doc, tasks, today, 'today');
     expect(out.blocks).toHaveLength(1); // unchanged
   });
 
   it('never mutates or removes existing blocks', () => {
     const doc = baseDoc();
     doc.blocks.push({ id: 'keep', label: 'k', startMin: 600, endMin: 630, colStart: 0, colSpan: 2, color: '#111', source: 'manual' });
-    const out = mergeImport(doc, [{ id: 'n', content: 'n', due: { date: '2026-06-07' } }], today);
+    const out = mergeImport(doc, [{ id: 'n', content: 'n', due: { date: '2026-06-07' } }], today, 'today');
     expect(out).not.toBe(doc);
     expect(out.blocks).toContainEqual(doc.blocks[0]);
   });

@@ -22,6 +22,8 @@ export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const dismissImportError = usePlanner((s) => s.dismissImportError);
   const todoistToken = usePlanner((s) => s.settings.todoistToken);
   const refreshImport = usePlanner((s) => s.refreshImport);
+  const importHorizon = usePlanner((s) => s.importHorizon);
+  const setImportHorizon = usePlanner((s) => s.setImportHorizon);
   if (!doc) return null;
 
   return (
@@ -33,6 +35,26 @@ export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
         <button className="btn" onClick={() => addManualBlock({ startMin: doc.startHour * 60, colStart: 0 })}>Add block</button>
         <button className="btn" disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>Delete</button>
         <span className="toolbar__spacer" />
+        {todoistToken && (
+          <div className="seg" role="group" aria-label="Import scope">
+            <button
+              className={`seg__btn${importHorizon === 'today' ? ' is-on' : ''}`}
+              aria-pressed={importHorizon === 'today'}
+              title="Today + overdue"
+              onClick={() => setImportHorizon('today')}
+            >
+              Today
+            </button>
+            <button
+              className={`seg__btn${importHorizon === 'tomorrow' ? ' is-on' : ''}`}
+              aria-pressed={importHorizon === 'tomorrow'}
+              title="Tomorrow + today + overdue"
+              onClick={() => setImportHorizon('tomorrow')}
+            >
+              Tomorrow
+            </button>
+          </div>
+        )}
         {todoistToken && (
           <button className="btn" onClick={refreshImport} disabled={importing}>↻ Todoist</button>
         )}
