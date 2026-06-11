@@ -1,0 +1,23 @@
+:root {
+  --font-sans: 'Inter', 'Helvetica Neue', Arial, system-ui, sans-serif;
+
+  --fs-display: 26px;
+  --fs-section: 13px;
+  --fs-body: 12.5px;
+  --fs-micro: 10.5px;
+  --tracking-caps: 0.14em;
+
+  --ink: #111111;
+  --ink-2: #5a5a5a;
+  --ink-3: #9a9a9a;
+  --paper: #ffffff;
+  --desk: #f4f4f5;
+  --line: #e4e4e4;
+  --line-frame: #111111;
+  --line-quarter: #efefef;
+
+  --accent: #2563eb;
+  --accent-contrast: #ffffff;
+  --radius: 6px;
+  --shadow-sheet: 0 1px 3px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.06);
+}
