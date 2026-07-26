@@ -41,4 +41,23 @@ describe('assignColors', () => {
     const a = mk({ id: 'fixed-id', startMin: 360, endMin: 390 });
     expect(assignColors([a], palette)[a.id]).toBe(assignColors([a], palette)[a.id]);
   });
+
+  // The quarter grid wraps time into hour rows, so two blocks stacked in adjacent
+  // rows are visually touching and must differ.
+  it('gives vertically-stacked full-hour blocks different colors', () => {
+    const a = mk({ startMin: 15 * 60, endMin: 16 * 60 }); // fills row 15
+    const b = mk({ startMin: 16 * 60, endMin: 17 * 60 }); // fills row 16, directly below
+    const map = assignColors([a, b], palette);
+    expect(map[a.id]).not.toBe(map[b.id]);
+  });
+
+  // Regression: the old linear-time test missed this. A ends at 15:45 and B starts
+  // at 16:00 — not contiguous in time, but A's bottom-left cells sit directly above
+  // B's top-left cells, so they touch across the row boundary and must differ.
+  it('gives column-aligned blocks in adjacent rows different colors even with a time gap', () => {
+    const a = mk({ startMin: 15 * 60, endMin: 15 * 60 + 45 });     // row 15, quarters 0..2
+    const b = mk({ startMin: 16 * 60, endMin: 16 * 60 + 36 });     // row 16, quarters 0..2
+    const map = assignColors([a, b], palette);
+    expect(map[a.id]).not.toBe(map[b.id]);
+  });
 });

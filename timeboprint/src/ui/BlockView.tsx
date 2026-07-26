@@ -93,10 +93,12 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
                 )}
               </span>
             )}
-            {selected && s.isFirst && (
+            {/* Resize handles are always live, so grabbing an edge resizes the block
+                directly (it selects on drag) — no need to click to select first. */}
+            {s.isFirst && (
               <div className="block__handle block__handle--start" onPointerDown={(e) => startDrag('start', e)} />
             )}
-            {selected && s.isLast && (
+            {s.isLast && (
               <div className="block__handle block__handle--end" onPointerDown={(e) => startDrag('end', e)} />
             )}
           </div>
