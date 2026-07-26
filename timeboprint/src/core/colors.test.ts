@@ -27,11 +27,18 @@ describe('assignColors', () => {
     expect(map[task.id]).not.toBe('#e11');    // avoids the neighbor's color
   });
 
-  it('non-touching blocks may share a color (palette reuse)', () => {
+  it('colors every block from the palette (reuse allowed for non-touching)', () => {
     const a = mk({ startMin: 360, endMin: 390, colStart: 0, colSpan: 1 });
     const b = mk({ startMin: 1200, endMin: 1230, colStart: 0, colSpan: 1 });
     const map = assignColors([a, b], palette);
-    expect(map[a.id]).toBe(palette[0]);
-    expect(map[b.id]).toBe(palette[0]);
+    // Pick is seeded by block id (varied, not always palette[0]); the only
+    // invariant for non-touching blocks is that each gets a valid palette colour.
+    expect(palette).toContain(map[a.id]);
+    expect(palette).toContain(map[b.id]);
+  });
+
+  it('is deterministic for a given block id', () => {
+    const a = mk({ id: 'fixed-id', startMin: 360, endMin: 390 });
+    expect(assignColors([a], palette)[a.id]).toBe(assignColors([a], palette)[a.id]);
   });
 });

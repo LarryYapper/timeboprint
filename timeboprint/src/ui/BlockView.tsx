@@ -1,5 +1,6 @@
 import type { Block } from '../core/model';
 import { minutesFromPoint, type Segment } from '../core/layout';
+import { readableInk } from '../core/colors';
 import { usePlanner } from '../store/usePlanner';
 
 interface Props {
@@ -15,11 +16,16 @@ type Edge = 'move' | 'start' | 'end';
 
 export function BlockView({ block, segments, startHour, endHour, rowH, refNumber }: Props) {
   const color = usePlanner((s) => s.colorMap[block.id] ?? block.color);
+  const ink = readableInk(color);
   const selected = usePlanner((s) => s.selectedId === block.id);
   const select = usePlanner((s) => s.select);
   const move = usePlanner((s) => s.move);
   const resize = usePlanner((s) => s.resize);
   const edit = usePlanner((s) => s.edit);
+  const complete = usePlanner((s) => s.completeTask);
+  const remove = usePlanner((s) => s.remove);
+  const del = usePlanner((s) => s.deleteFromTodoist);
+  const token = usePlanner((s) => s.settings.todoistToken);
 
   function startDrag(edge: Edge, e: React.PointerEvent) {
     e.stopPropagation();
@@ -47,6 +53,9 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
       {segments.map((s, i) => {
         const height = rowH / s.laneCount;
         const top = s.rowIndex * rowH + s.lane * height;
+        // Inset each segment so the thickened grid lines stay visible around it,
+        // framing the block like the ruled cells of the paper sheet.
+        const GAP = 1.5;
         return (
           <div
             key={i}
@@ -58,14 +67,31 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
               if (next != null) edit(block.id, { label: next });
             }}
             style={{
-              position: 'absolute', top, height, left: `${s.leftPct}%`, width: `${s.widthPct}%`,
+              position: 'absolute', top: top + GAP, height: height - 2 * GAP,
+              left: `calc(${s.leftPct}% + ${GAP}px)`, width: `calc(${s.widthPct}% - ${2 * GAP}px)`,
               background: color, overflow: 'hidden', boxSizing: 'border-box', cursor: 'move',
               outline: selected ? '2px solid var(--accent)' : 'none', outlineOffset: '-1px',
-            }}
+              '--print-color': color,
+            } as React.CSSProperties}
           >
-            {s.isFirst && <span className="block__label">{block.label}</span>}
-            {s.isFirst && block.source === 'todoist' && block.sourceId && refNumber != null && (
-              <span className="block__ref">#{refNumber}</span>
+            {s.isFirst && <span className="block__label" style={{ color: ink }}>{block.label}</span>}
+            {s.isFirst && !selected && block.source === 'todoist' && block.sourceId && refNumber != null && (
+              <span className="block__ref" style={{ color: ink }}>#{refNumber}</span>
+            )}
+            {selected && s.isFirst && (
+              <span className="block__actions" onPointerDown={(e) => e.stopPropagation()}>
+                {block.source === 'todoist' && (
+                  <button className="block__btn" aria-label={`Complete ${block.label}`} title="Complete"
+                    onClick={() => complete(block.id)}>✓</button>
+                )}
+                <button className="block__btn" aria-label={`Delete ${block.label}`}
+                  title={block.source === 'todoist' ? 'Remove from this sheet' : 'Delete block'}
+                  onClick={() => remove(block.id)}>✕</button>
+                {token && block.sourceId && block.source === 'todoist' && (
+                  <button className="block__btn" aria-label={`Delete ${block.label} from Todoist`} title="Delete in Todoist"
+                    onClick={() => del(block.id)}>🗑</button>
+                )}
+              </span>
             )}
             {selected && s.isFirst && (
               <div className="block__handle block__handle--start" onPointerDown={(e) => startDrag('start', e)} />

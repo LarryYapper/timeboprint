@@ -1,6 +1,15 @@
+import { useEffect } from 'react';
 import { usePlanner } from '../store/usePlanner';
 import { exportAll, importAll } from '../persistence/storage';
 import { DEFAULT_SETTINGS } from '../constants';
+import { createBlock, type Block } from '../core/model';
+
+const minToHHMM = (m: number) =>
+  `${String(Math.floor(Math.min(m, 1439) / 60)).padStart(2, '0')}:${String(Math.min(m, 1439) % 60).padStart(2, '0')}`;
+const hhmmToMin = (s: string) => {
+  const [h, mm] = s.split(':').map(Number);
+  return (h || 0) * 60 + (mm || 0);
+};
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const doc = usePlanner((s) => s.doc);
@@ -9,7 +18,29 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const openDate = usePlanner((s) => s.openDate);
   const settings = usePlanner((s) => s.settings);
   const updateSettings = usePlanner((s) => s.updateSettings);
+  const saveSkeleton = usePlanner((s) => s.saveSkeleton);
+  const detectedTodoistUserId = usePlanner((s) => s.detectedTodoistUserId);
+
+  // Escape closes the dialog — the standard expectation for a modal.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   if (!doc) return null;
+
+  const patchRoutine = (i: number, patch: Partial<Block>) =>
+    updateSettings({ skeleton: settings.skeleton.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
+  const removeRoutine = (i: number) =>
+    updateSettings({ skeleton: settings.skeleton.filter((_, j) => j !== i) });
+  const addRoutine = () =>
+    updateSettings({
+      skeleton: [...settings.skeleton, createBlock({
+        label: 'New routine', startMin: doc.startHour * 60, endMin: doc.startHour * 60 + 60,
+        colStart: 0, colSpan: 4, color: '#f5c443', source: 'skeleton',
+      })],
+    });
 
   function download() {
     const blob = new Blob([exportAll()], { type: 'application/json' });
@@ -24,7 +55,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="dialog no-print" role="dialog">
+    // Clicking the dim backdrop (but not the card) dismisses the dialog.
+    <div className="dialog no-print" role="dialog" aria-modal="true"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="dialog__card">
         <h3>Settings</h3>
 
@@ -53,6 +86,59 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             value={(settings.excludedTodoistProjects ?? []).join(', ')}
             onChange={(e) => updateSettings({ excludedTodoistProjects: e.target.value.split(',').map((s) => s.trim()) })} />
           <div className="dialog__hint">Comma-separated project names to skip when importing (case-insensitive).</div>
+        </div>
+        <div className="field"><label>Assigned-to-me-only projects</label>
+          <input className="input" aria-label="Assigned-to-me-only projects"
+            value={(settings.assignedOnlyProjects ?? []).join(', ')}
+            onChange={(e) => updateSettings({ assignedOnlyProjects: e.target.value.split(',').map((s) => s.trim()) })} />
+          <div className="dialog__hint">In these shared projects (e.g. Delegované úkoly), import only tasks assigned to you.</div>
+        </div>
+        <div className="field"><label>My Todoist user id (optional)</label>
+          <input className="input" aria-label="My Todoist user id"
+            value={settings.todoistUserId ?? ''}
+            onChange={(e) => updateSettings({ todoistUserId: e.target.value })} />
+          <div className="dialog__hint">
+            Usually not needed — it’s auto-detected on import. {detectedTodoistUserId
+              ? <>Detected on last import: <b>{detectedTodoistUserId}</b>.</>
+              : <>If filtering is wrong, run a Todoist import once; the detected id will appear here to copy.</>}
+          </div>
+        </div>
+
+        <div className="dialog__heading">Google Calendar (birthdays)</div>
+        <div className="field"><label>OAuth client ID</label>
+          <input className="input" aria-label="Google OAuth client ID"
+            value={settings.googleClientId ?? ''}
+            onChange={(e) => updateSettings({ googleClientId: e.target.value })} />
+          <div className="dialog__hint">Google Cloud Console → Credentials → OAuth client (Web). Enable the Calendar API and add this site’s origin to Authorized JavaScript origins. Then use “🎂 Birthdays” in the toolbar.</div>
+        </div>
+        <div className="field"><label>Birthday calendar name</label>
+          <input className="input" aria-label="Birthday calendar name"
+            value={settings.birthdayCalendar ?? ''}
+            onChange={(e) => updateSettings({ birthdayCalendar: e.target.value })} />
+          <div className="dialog__hint">All-day events from this calendar show next to the title (emoji/case-insensitive).</div>
+        </div>
+
+        <div className="dialog__heading">Daily routines</div>
+        <div className="dialog__hint">Your recurring skeleton blocks. Edit, then “Save” to roll the routines forward — today and every later day update (your tasks stay put); past days are left alone.</div>
+        <div className="routines">
+          {settings.skeleton.map((b, i) => (
+            <div className="routine" key={b.id}>
+              <input className="input routine__label" aria-label="Routine label" value={b.label}
+                onChange={(e) => patchRoutine(i, { label: e.target.value })} />
+              <input className="input routine__time" aria-label={`Start of ${b.label}`} type="time"
+                value={minToHHMM(b.startMin)} onChange={(e) => patchRoutine(i, { startMin: hhmmToMin(e.target.value) })} />
+              <input className="input routine__time" aria-label={`End of ${b.label}`} type="time"
+                value={minToHHMM(b.endMin)} onChange={(e) => patchRoutine(i, { endMin: hhmmToMin(e.target.value) })} />
+              <input className="routine__color" aria-label={`Colour of ${b.label}`} type="color"
+                value={b.color} onChange={(e) => patchRoutine(i, { color: e.target.value })} />
+              <button className="btn--icon btn--ghost" aria-label={`Delete ${b.label}`}
+                onClick={() => removeRoutine(i)}>✕</button>
+            </div>
+          ))}
+        </div>
+        <div className="field field--row">
+          <button className="btn" onClick={addRoutine}>+ Add routine</button>
+          <button className="btn btn--primary" onClick={saveSkeleton}>Save</button>
         </div>
 
         <div className="dialog__heading">Colours</div>

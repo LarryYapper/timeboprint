@@ -47,7 +47,7 @@ describe('mapTask', () => {
     const { block, place } = mapTask(t, RANGE, SHEET);
     expect(place).toBe('grid');
     expect(block.startMin).toBe(9 * 60 + 15); // 09:08 snapped to 09:15
-    expect(block.endMin).toBe(block.startMin + 30); // default duration
+    expect(block.endMin).toBe(block.startMin + 15); // default duration
     expect(block.source).toBe('todoist');
     expect(block.sourceId).toBe('x1');
     expect(block.label).toBe('Standup');
@@ -85,7 +85,7 @@ describe('mapTask', () => {
     const { block, place } = mapTask({ id: 'u', content: 'U', due: { date: '2026-06-07' } }, RANGE, SHEET);
     expect(place).toBe('tray');
     expect(block.startMin).toBe(6 * 60);
-    expect(block.endMin).toBe(6 * 60 + 30);
+    expect(block.endMin).toBe(6 * 60 + 15);
   });
 });
 
@@ -181,5 +181,40 @@ describe('selectImportableTasks', () => {
   it('ignores blank/whitespace entries in the exclude list', () => {
     const tasks = [withProject('a', 'p-work'), withProject('b', 'p-hab')];
     expect(selectImportableTasks(tasks, projects, ['  ', '']).map((t) => t.id)).toEqual(['a', 'b']);
+  });
+
+  describe('assigned-to-me-only projects', () => {
+    const shared: TodoistProject[] = [
+      { id: 'p-work', name: 'Work' },
+      { id: 'p-deleg', name: '👥 Delegované úkoly' },
+    ];
+    const assigned = (id: string, projectId: string, uid: string | null): TodoistTask =>
+      ({ id, content: id, project_id: projectId, responsible_uid: uid });
+
+    it('keeps only tasks assigned to me in an assigned-only project', () => {
+      const tasks = [
+        assigned('mine', 'p-deleg', 'me'),
+        assigned('theirs', 'p-deleg', 'other'),
+        assigned('unassigned', 'p-deleg', null),
+        assigned('elsewhere', 'p-work', 'other'), // other project: untouched
+      ];
+      const out = selectImportableTasks(tasks, shared, [], ['Delegované úkoly'], 'me');
+      expect(out.map((t) => t.id)).toEqual(['mine', 'elsewhere']);
+    });
+
+    it('skips the assignee filter when my user id is unknown', () => {
+      const tasks = [assigned('mine', 'p-deleg', 'me'), assigned('theirs', 'p-deleg', 'other')];
+      const out = selectImportableTasks(tasks, shared, [], ['Delegované úkoly'], undefined);
+      expect(out.map((t) => t.id)).toEqual(['mine', 'theirs']);
+    });
+
+    it('falls back to assignee_id when responsible_uid is absent', () => {
+      const tasks: TodoistTask[] = [
+        { id: 'mine', content: 'mine', project_id: 'p-deleg', assignee_id: 'me' },
+        { id: 'theirs', content: 'theirs', project_id: 'p-deleg', assignee_id: 'other' },
+      ];
+      const out = selectImportableTasks(tasks, shared, [], ['Delegované úkoly'], 'me');
+      expect(out.map((t) => t.id)).toEqual(['mine']);
+    });
   });
 });

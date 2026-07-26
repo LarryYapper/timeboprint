@@ -9,21 +9,13 @@ import { TASK_PALETTE } from '../constants';
 const normalizeName = (s: string) =>
   s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 
-/**
- * Drop tasks belonging to an excluded project. Tasks carry only a `project_id`, so
- * excluded project *names* are resolved to ids via the projects list. Matching is
- * normalized (emoji/symbol/punctuation-insensitive, lowercased) and by substring, so
- * "Zvykovník" excludes "🔄 Zvykovník". Tasks with no project_id, an empty exclude list,
- * or no matching project are all kept.
- */
-export function selectImportableTasks(
-  tasks: TodoistTask[],
-  projects: TodoistProject[],
-  excludedNames: string[],
-): TodoistTask[] {
-  const entries = excludedNames.map(normalizeName).filter(Boolean);
-  if (entries.length === 0) return tasks;
-  const excludedIds = new Set(
+/** Resolve project *names* to the set of matching project ids. Matching is normalized
+ * (emoji/symbol/punctuation-insensitive, lowercased) and by substring, so "Zvykovník"
+ * matches "🔄 Zvykovník". An empty name list yields an empty set. */
+function projectIdsMatching(projects: TodoistProject[], names: string[]): Set<string> {
+  const entries = names.map(normalizeName).filter(Boolean);
+  if (entries.length === 0) return new Set();
+  return new Set(
     projects
       .filter((p) => {
         const name = normalizeName(p.name);
@@ -31,8 +23,35 @@ export function selectImportableTasks(
       })
       .map((p) => p.id),
   );
-  if (excludedIds.size === 0) return tasks;
-  return tasks.filter((t) => !t.project_id || !excludedIds.has(t.project_id));
+}
+
+/**
+ * Filter the tasks that may be imported:
+ *  - drop tasks in an excluded project entirely;
+ *  - in "assigned-to-me-only" projects (e.g. shared "Delegované úkoly"), keep a task
+ *    only when its assignee is me. This needs `myUserId`; without it (couldn't be
+ *    fetched), the assignee filter is skipped so import still works.
+ * Tasks with no project_id, or in neither special project, are kept.
+ */
+export function selectImportableTasks(
+  tasks: TodoistTask[],
+  projects: TodoistProject[],
+  excludedNames: string[],
+  assignedOnlyNames: string[] = [],
+  myUserId?: string,
+): TodoistTask[] {
+  const excludedIds = projectIdsMatching(projects, excludedNames);
+  const assignedOnlyIds = myUserId ? projectIdsMatching(projects, assignedOnlyNames) : new Set<string>();
+
+  return tasks.filter((t) => {
+    if (t.project_id && excludedIds.has(t.project_id)) return false;
+    if (t.project_id && assignedOnlyIds.has(t.project_id)) {
+      const assignee = t.responsible_uid ?? t.assignee_id;
+      // Coerce: the API may send a numeric uid. Drop unassigned or assigned-to-others.
+      if (assignee == null || String(assignee) !== myUserId) return false;
+    }
+    return true;
+  });
 }
 
 export type ImportHorizon = 'today' | 'tomorrow';
@@ -67,7 +86,7 @@ export interface HourRange {
   endHour: number;
 }
 
-const DEFAULT_DURATION_MIN = 30;
+const DEFAULT_DURATION_MIN = 15;
 
 function durationMin(task: TodoistTask): number {
   if (!task.duration) return DEFAULT_DURATION_MIN;
@@ -91,7 +110,7 @@ export function mapTask(task: TodoistTask, range: HourRange, sheetDate: string):
     sourceId: task.id,
     color: TASK_PALETTE[0],
     colStart: 0,
-    colSpan: 2,
+    colSpan: 1,
   };
 
   const rangeStart = range.startHour * 60;

@@ -1,22 +1,26 @@
 import { createBlock, type Block, type Settings } from './core/model';
 
-// Earthy, editorial-paper category colors for the skeleton.
+// Category colors lifted from the original paper Timeboxing 6.0 sheet:
+// golden sleep, tomato morning routine, pale-yellow meals, salmon recharge,
+// green evening routine, royal-blue night routine, sage relax, pale-peach Anki.
+// Labels auto-pick light/dark ink for contrast (see readableInk).
 export const CATEGORY = {
-  sleep: '#efe7d4',
-  meal: '#e3cd9a',
-  routineRed: '#b86a48',
-  routineGreen: '#5f7d5c',
-  routineBlue: '#4a6076',
-  recharge: '#dcb89a',
-  relax: '#cdd6c5',
-  anki: '#e7d8c4',
+  sleep: '#f5c443',
+  meal: '#fbdd87',
+  routineRed: '#df4a33',
+  routineGreen: '#4f8c52',
+  routineBlue: '#3f63d6',
+  recharge: '#f8c9b1',
+  relax: '#d7e3dc',
+  anki: '#f8e7d7',
 } as const;
 
-// Earthy, print-safe palette for Todoist/manual task blocks — each separable
-// for the recolor algorithm, all in the warm editorial family.
+// Task palette derived from the paper sheet's hues (red · gold · green · blue ·
+// salmon) extended into a full 10-stop wheel so the recolor algorithm can keep
+// touching blocks distinct. Label ink auto-contrasts per fill.
 export const TASK_PALETTE = [
-  '#c45b3c', '#d99a3f', '#7a8c4f', '#3f7c87', '#8a6a78',
-  '#b0613a', '#4f7d63', '#a8453f', '#5a7088', '#9c6a7a',
+  '#df4a33', '#e87b3e', '#f3a93f', '#f5c443', '#8aae4f',
+  '#4f8c52', '#3f9e92', '#3f63d6', '#7d6bb5', '#cf6f86',
 ];
 
 const h = (n: number) => n * 60;
@@ -29,7 +33,7 @@ export const DEFAULT_SKELETON: Block[] = [
   createBlock({ label: 'Večeře', startMin: h(18), endMin: h(19), colStart: 0, colSpan: 3, color: CATEGORY.meal, source: 'skeleton' }),
   createBlock({ label: 'Večerní rutina', startMin: h(20), endMin: h(21), colStart: 0, colSpan: 3, color: CATEGORY.routineGreen, source: 'skeleton' }),
   createBlock({ label: 'Noční rutina', startMin: h(22), endMin: h(23), colStart: 0, colSpan: 3, color: CATEGORY.routineBlue, source: 'skeleton' }),
-  createBlock({ label: 'Spánek', startMin: h(23), endMin: h(23) + 59, colStart: 0, colSpan: 4, color: CATEGORY.sleep, source: 'skeleton' }),
+  createBlock({ label: 'Spánek', startMin: h(23), endMin: h(24), colStart: 0, colSpan: 4, color: CATEGORY.sleep, source: 'skeleton' }),
 ];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -38,4 +42,6 @@ export const DEFAULT_SETTINGS: Settings = {
   taskPalette: TASK_PALETTE,
   deselectedCalendars: [],
   excludedTodoistProjects: ['Zvykovník'],
+  assignedOnlyProjects: ['Delegované úkoly'],
+  birthdayCalendar: '🥳 Přání k narozeninám',
 };
