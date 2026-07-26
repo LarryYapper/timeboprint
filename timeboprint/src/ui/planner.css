@@ -52,9 +52,11 @@
 .block__btn { border: none; background: rgba(255,253,248,.85); cursor: pointer; font-size: 10px;
   line-height: 1; padding: 1px 3px; border-radius: 4px; color: var(--ink); }
 .block__btn:hover { background: #fff; }
-.block__handle { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.block__handle { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .block__handle--start { left: 0; }
 .block__handle--end { right: 0; }
+/* Faint cue on hover so the always-live drag edges are discoverable. */
+.block__handle:hover { background: rgba(36, 29, 18, .18); }
 .barcode { display: block; }
 .legend { margin-top: 8px; font-family: var(--font-sans); font-size: var(--fs-micro); }
 .legend__title { font-weight: 700; text-transform: uppercase; letter-spacing: var(--tracking-caps);
@@ -76,7 +78,7 @@
 .legend .barcode { grid-area: bar; display: block; }
 
 /* Unscheduled rail (screen-only) */
-.tray { flex: 1 1 320px; min-width: 240px; max-width: 380px; align-self: stretch;
+.tray { flex: 1 1 240px; min-width: 240px; max-width: 380px; align-self: stretch;
   font-family: var(--font-sans); background: #fbf9f4; border: 1px solid #e7e0d0;
   border-radius: 10px; padding: 14px; }
 .tray__title { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: var(--tracking-caps);
