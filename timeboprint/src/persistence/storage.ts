@@ -1,4 +1,5 @@
 import type { DayDoc, Settings } from '../core/model';
+import { migrateDay, migrateSettings } from './migrate';
 
 const DAY_PREFIX = 'day:';
 const SETTINGS_KEY = 'settings';
@@ -18,7 +19,7 @@ export function saveDay(doc: DayDoc): void {
 
 export function loadDay(date: string): DayDoc | null {
   const raw = localStorage.getItem(DAY_PREFIX + date);
-  return raw ? (JSON.parse(raw) as DayDoc) : null;
+  return raw ? migrateDay(JSON.parse(raw) as DayDoc) : null;
 }
 
 export function listDays(): string[] {
@@ -36,7 +37,7 @@ export function saveSettings(s: Settings): void {
 
 export function loadSettings(): Settings | null {
   const raw = localStorage.getItem(SETTINGS_KEY);
-  return raw ? (JSON.parse(raw) as Settings) : null;
+  return raw ? migrateSettings(JSON.parse(raw) as Settings) : null;
 }
 
 export function exportAll(): string {

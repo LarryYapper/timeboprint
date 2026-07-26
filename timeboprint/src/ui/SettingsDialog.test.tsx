@@ -15,6 +15,27 @@ describe('SettingsDialog', () => {
     await userEvent.type(start, '5');
     expect(usePlanner.getState().doc?.startHour).toBe(5);
   });
+
+  it('closes when the backdrop is clicked', () => {
+    let closed = false;
+    const { container } = render(<SettingsDialog onClose={() => { closed = true; }} />);
+    fireEvent.mouseDown(container.querySelector('.dialog')!); // backdrop itself
+    expect(closed).toBe(true);
+  });
+
+  it('does not close when the card is clicked', () => {
+    let closed = false;
+    const { container } = render(<SettingsDialog onClose={() => { closed = true; }} />);
+    fireEvent.mouseDown(container.querySelector('.dialog__card')!);
+    expect(closed).toBe(false);
+  });
+
+  it('closes when Escape is pressed', () => {
+    let closed = false;
+    render(<SettingsDialog onClose={() => { closed = true; }} />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(closed).toBe(true);
+  });
 });
 
 describe('SettingsDialog todoist token', () => {

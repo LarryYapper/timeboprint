@@ -19,6 +19,11 @@ describe('usePlanner', () => {
     expect(loadDay('2026-06-03')?.blocks.length).toBe(doc.blocks.length); // persisted
   });
 
+  it('does not auto-select the new block (no delete cross on create)', () => {
+    usePlanner.getState().addManualBlock({ startMin: 540, colStart: 0 });
+    expect(usePlanner.getState().selectedId).toBeNull();
+  });
+
   it('recomputes colors after add', () => {
     usePlanner.getState().addManualBlock({ startMin: 540, colStart: 0 });
     const id = usePlanner.getState().doc!.blocks.find((b) => b.source === 'manual')!.id;

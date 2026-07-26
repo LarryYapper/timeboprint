@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../integrations/todoist', () => ({
   fetchAllTasks: vi.fn(),
   fetchProjects: vi.fn(),
+  fetchUserId: vi.fn().mockResolvedValue(null),
   deleteTask: vi.fn(),
   TodoistError: class TodoistError extends Error {},
 }));

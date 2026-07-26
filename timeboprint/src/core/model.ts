@@ -33,8 +33,11 @@ export interface Settings {
   taskPalette: string[];
   deselectedCalendars: string[];
   todoistToken?: string;
+  todoistUserId?: string; // my Todoist user id (manual override for the assigned-to-me filter)
   excludedTodoistProjects?: string[];
+  assignedOnlyProjects?: string[]; // shared projects where only tasks assigned to me import
   googleClientId?: string;
+  birthdayCalendar?: string; // Google Calendar name to read all-day birthday events from
 }
 
 export const DEFAULT_TITLE = 'Timeboxing';

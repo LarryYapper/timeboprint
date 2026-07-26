@@ -23,9 +23,15 @@ describe('Tray', () => {
     expect(screen.getByText('Buy milk')).toBeInTheDocument();
   });
 
-  it('discards a task via its delete control', () => {
+  it('hides a task from the sheet via its hide control', () => {
     render(<Tray />);
-    fireEvent.click(screen.getByRole('button', { name: /discard buy milk/i }));
+    fireEvent.click(screen.getByRole('button', { name: /hide buy milk/i }));
+    expect(usePlanner.getState().doc!.unscheduled).toHaveLength(0);
+  });
+
+  it('completes a task, removing it from the tray', () => {
+    render(<Tray />);
+    fireEvent.click(screen.getByRole('button', { name: /complete buy milk/i }));
     expect(usePlanner.getState().doc!.unscheduled).toHaveLength(0);
   });
 

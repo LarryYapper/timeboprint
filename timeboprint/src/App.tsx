@@ -3,6 +3,7 @@ import { usePlanner } from './store/usePlanner';
 import { Planner } from './ui/Planner';
 import { Toolbar } from './ui/Toolbar';
 import { SettingsDialog } from './ui/SettingsDialog';
+import { CreateBlockDialog } from './ui/CreateBlockDialog';
 
 function today(): string {
   // Local date (not UTC) so the day is correct in timezones ahead of UTC.
@@ -34,6 +35,7 @@ export default function App() {
     <div>
       <Toolbar onOpenSettings={() => setSettingsOpen(true)} />
       <Planner />
+      <CreateBlockDialog />
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </div>
   );

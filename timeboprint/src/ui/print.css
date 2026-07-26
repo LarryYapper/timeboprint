@@ -2,15 +2,50 @@
   @page { size: A4 portrait; margin: 0; }
   body { margin: 0; background: #fff; }
   .no-print, .toolbar { display: none !important; }
-  /* Collapse the on-screen stage so the sheet prints as a plain full page. */
-  .stage { display: block !important; padding: 0 !important; }
+
+  .stage { display: block !important; padding: 0 !important; min-height: auto !important; }
   html, body { height: auto; }
-  .page { width: 210mm; height: 297mm; margin: 0; box-shadow: none; overflow: hidden; }
-  /* Force background colors to print */
-  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  /* Hide selection outlines and resize handles in print */
+
+  .page {
+    width: 210mm;
+    height: 297mm;
+    margin: 0;
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  /* Print blocks with colored frame and text */
+  .blocks > * {
+    background: transparent !important;
+    border: 4px solid var(--print-color) !important;
+    color: var(--print-color) !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .blocks > * * {
+    color: inherit !important;
+  }
+
+  /* Labels print in near-black instead of inheriting the block's colour: the
+     pale palette stops (sand, peach, sage) read fine as a frame but wash out
+     as text on white, and that contrast is the first thing lost at a distance.
+     The frame still carries the category. */
+  .blocks > * .block__label,
+  .blocks > * .block__ref {
+    color: var(--ink) !important;
+  }
+
+  .blocks > * .block__label { font-size: 14px; font-weight: 700; }
+  .blocks > * .block__ref { font-size: 11.5px; }
+
+  /* Hour numerals are the sheet's wayfinding at a glance. */
+  .grid__hour { font-size: 22px; }
+
   .blocks > * { outline: none !important; }
+  .block__actions, .block__handle { display: none !important; }
 }
+
 @media screen {
   body { background: var(--desk); }
   .page { box-shadow: var(--shadow-sheet); }

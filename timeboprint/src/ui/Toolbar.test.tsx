@@ -14,11 +14,18 @@ describe('Toolbar', () => {
     expect(usePlanner.getState().doc?.date).toBe('2026-06-04');
   });
 
-  it('adds a block', async () => {
+  it('opens the block creator prefilled with the day start', async () => {
     render(<Toolbar />);
-    const before = usePlanner.getState().doc!.blocks.length;
+    expect(usePlanner.getState().creatorPrefill).toBeNull();
     await userEvent.click(screen.getByText('Add block'));
-    expect(usePlanner.getState().doc!.blocks.length).toBe(before + 1);
+    // Default day starts at 06:00, and no block is created until the popup commits.
+    expect(usePlanner.getState().creatorPrefill).toBe('0600 ');
+  });
+
+  it('opens the block creator via the Q keyboard shortcut', async () => {
+    render(<Toolbar />);
+    await userEvent.keyboard('q');
+    expect(usePlanner.getState().creatorPrefill).toBe('0600 ');
   });
 });
 
