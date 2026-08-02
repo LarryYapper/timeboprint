@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { usePlanner } from '../store/usePlanner';
+import { useIgorSync } from './useIgorSync';
 
 function addDays(date: string, delta: number): string {
   // Work in local date components to avoid UTC round-trip shifting the day
@@ -26,6 +27,7 @@ export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const setImportHorizon = usePlanner((s) => s.setImportHorizon);
   const googleClientId = usePlanner((s) => s.settings.googleClientId);
   const loadBirthdays = usePlanner((s) => s.loadBirthdays);
+  const igor = useIgorSync();
 
   // Open the shared block-creator popup (see CreateBlockDialog). No prefill here, so
   // it defaults to the start of the day; clicking an empty grid cell opens the same
@@ -80,6 +82,16 @@ export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
           <button className="btn" onClick={refreshImport} disabled={importing}>↻ Todoist</button>
         )}
         {importing && <span className="toolbar__status">Importing…</span>}
+        {igor.status !== 'idle' && (
+          <span
+            className={`toolbar__status igor igor--${igor.status}`}
+            title={igor.lastPushAt
+              ? `Plan sent to IGOR at ${new Date(igor.lastPushAt).toLocaleTimeString()}`
+              : 'IGOR has not received today’s plan yet'}
+          >
+            {igor.status === 'offline' ? '● IGOR offline' : '● IGOR'}
+          </span>
+        )}
         {googleClientId && (
           <button className="btn" title="Refresh Google Calendar (birthdays + timed events)" onClick={() => void loadBirthdays()}>↻ Calendar</button>
         )}

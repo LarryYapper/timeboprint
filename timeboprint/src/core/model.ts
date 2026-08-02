@@ -38,6 +38,7 @@ export interface Settings {
   assignedOnlyProjects?: string[]; // shared projects where only tasks assigned to me import
   googleClientId?: string;
   birthdayCalendar?: string; // Google Calendar name to read all-day birthday events from
+  igorHost?: string;         // hostname of the IGOR desk timer on the LAN (default igor.local)
 }
 
 export const DEFAULT_TITLE = 'Timeboxing';
