@@ -44,4 +44,5 @@ export const DEFAULT_SETTINGS: Settings = {
   excludedTodoistProjects: ['Zvykovník'],
   assignedOnlyProjects: ['Delegované úkoly'],
   birthdayCalendar: '🥳 Přání k narozeninám',
+  igorHost: 'igor.local',
 };

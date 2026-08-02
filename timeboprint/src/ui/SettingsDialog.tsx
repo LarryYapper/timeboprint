@@ -118,6 +118,14 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <div className="dialog__hint">All-day events from this calendar show next to the title (emoji/case-insensitive).</div>
         </div>
 
+        <div className="dialog__heading">IGOR desk timer</div>
+        <div className="field"><label>Hostname</label>
+          <input className="input" aria-label="IGOR hostname"
+            value={settings.igorHost ?? ''}
+            onChange={(e) => updateSettings({ igorHost: e.target.value })} />
+          <div className="dialog__hint">Today’s blocks (everything except your daily routines) are sent here as you edit them. IGOR announces each block and runs a countdown for it. Leave as <code>igor.local</code> unless you renamed the device.</div>
+        </div>
+
         <div className="dialog__heading">Daily routines</div>
         <div className="dialog__hint">Your recurring skeleton blocks. Edit, then “Save” to roll the routines forward — today and every later day update (your tasks stay put); past days are left alone.</div>
         <div className="routines">
