@@ -81,6 +81,42 @@ export function layoutDay(blocks: Block[], startHour: number, endHour: number): 
   return out;
 }
 
+/** Pixel rectangle inside the blocks layer: top/height in px, left/width in percent. */
+export interface Rect { top: number; height: number; left: number; width: number; }
+
+/**
+ * Do two segments of one block render as a single solid rectangle? Only when they sit
+ * in consecutive rows, cover the same quarters, and neither is squeezed into a lane.
+ */
+export function mergesRows(above: Segment | undefined, below: Segment | undefined): boolean {
+  return !!above && !!below && above.laneCount === 1 && below.laneCount === 1
+    && above.rowIndex + 1 === below.rowIndex
+    && above.leftPct === below.leftPct && above.widthPct === below.widthPct;
+}
+
+/**
+ * Where to centre a block's single label. A block that wraps past an hour boundary is
+ * L-shaped — 11:45–12:30 is the last quarter of one row plus the first half of the
+ * next — so centring over the bounding box of its segments would drop the text in the
+ * empty corner between them. Centre it in the block's largest solid rectangle instead:
+ * consecutive full-height rows covering the same quarters merge into one, the rest
+ * stand alone. Returns null when the block has no segments on the sheet.
+ */
+export function labelBox(segments: Segment[], rowH: number): Rect | null {
+  const ordered = [...segments].sort((a, z) => a.rowIndex - z.rowIndex);
+  const rects: Rect[] = [];
+  ordered.forEach((s, i) => {
+    const h = rowH / s.laneCount;
+    const top = s.rowIndex * rowH + s.lane * h;
+    const last = rects[rects.length - 1];
+    if (mergesRows(ordered[i - 1], s)) last.height = top + h - last.top;
+    else rects.push({ top, height: h, left: s.leftPct, width: s.widthPct });
+  });
+  // Ties go to the earliest rectangle, so the label reads where the block starts.
+  return rects.reduce<Rect | null>(
+    (best, r) => (!best || r.width * r.height > best.width * best.height ? r : best), null);
+}
+
 /**
  * Map a pointer position over the grid's cells area to a 15-minute-snapped absolute
  * minute: the row gives the hour, the x-fraction gives the quarter within that hour.

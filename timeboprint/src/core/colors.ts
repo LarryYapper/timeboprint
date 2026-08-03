@@ -7,24 +7,27 @@ const RECOLOR: ReadonlySet<Block['source']> = new Set(['manual', 'todoist', 'cal
 // 16:00 in the same columns, so they touch across the row boundary even though
 // their times aren't contiguous. Model each block as the (hour, quarter) cells it
 // fills — quarter index q = minute/15, hour = q/4, quarter = q%4 — and treat two
-// blocks as touching when any cells coincide (overlap) or share an edge (one
-// stacked above the other, or abutting in the same hour row).
-function cellsOf(b: Block): number[] {
+// blocks as touching when any of their cells are within a king-move of each other:
+// overlapping, edge-adjacent (stacked or abutting), OR diagonally corner-adjacent.
+// Column bounds are respected automatically since a cell's quarter stays in 0..3,
+// so quarter 3 of one hour never "touches" quarter 0 of the next.
+function cellKeys(b: Block): string[] {
   const first = Math.floor(b.startMin / 15);
   const last = Math.ceil(b.endMin / 15); // exclusive
-  const out: number[] = [];
-  for (let q = first; q < last; q++) out.push(q);
+  const out: string[] = [];
+  for (let q = first; q < last; q++) out.push(`${Math.floor(q / 4)}:${q % 4}`);
   return out;
 }
 
 function blocksTouch(a: Block, b: Block): boolean {
-  const A = new Set(cellsOf(a));
-  const sameRow = (p: number, q: number) => Math.floor(p / 4) === Math.floor(q / 4);
-  for (const q of cellsOf(b)) {
-    if (A.has(q)) return true;                     // overlapping cell
-    if (A.has(q - 4) || A.has(q + 4)) return true; // stacked in the row above/below
-    if (sameRow(q, q - 1) && A.has(q - 1)) return true; // abutting left in the same hour
-    if (sameRow(q, q + 1) && A.has(q + 1)) return true; // abutting right in the same hour
+  const A = new Set(cellKeys(a));
+  for (const key of cellKeys(b)) {
+    const [h, c] = key.split(':').map(Number);
+    for (let dh = -1; dh <= 1; dh++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (A.has(`${h + dh}:${c + dc}`)) return true;
+      }
+    }
   }
   return false;
 }

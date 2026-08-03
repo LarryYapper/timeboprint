@@ -35,8 +35,13 @@
 .blocks { position: absolute; top: 0; left: var(--label-w); right: 0; bottom: 0; pointer-events: none; }
 .blocks > * { pointer-events: auto; }
 
-/* Block segments (quarter grid) */
+/* Block segments (quarter grid). */
 .block { font-family: var(--font-sans); }
+/* One label centred (both axes) over the whole block — which may span several
+   rows. Sits above the coloured segments but ignores the pointer so drag/click
+   still land on them. */
+.block__label-box { display: flex; align-items: center; justify-content: center;
+  pointer-events: none; overflow: hidden; }
 /* Live drop-target ghost while dragging a tray task onto the grid. */
 .block--preview { pointer-events: none; background: rgba(91, 74, 46, .14);
   border: 1.5px dashed var(--accent); box-sizing: border-box; }
@@ -45,7 +50,7 @@
    the block itself, so a squeezed (stacked-lane) segment degrades gracefully. */
 .block__label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   font-size: 13.5px; font-weight: 600; line-height: 1.2; padding: 2px 5px; color: var(--ink);
-  overflow: hidden; overflow-wrap: break-word; }
+  overflow: hidden; overflow-wrap: break-word; text-align: center; }
 .block__ref { position: absolute; top: 1px; right: 3px; font-size: 11px; font-weight: 700; color: var(--ink); }
 /* Complete / Hide / Delete buttons on a selected todoist grid block. */
 .block__actions { position: absolute; top: 0; right: 0; display: inline-flex; gap: 1px; }
