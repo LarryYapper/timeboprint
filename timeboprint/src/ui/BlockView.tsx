@@ -1,5 +1,5 @@
 import type { Block } from '../core/model';
-import { minutesFromPoint, type Segment } from '../core/layout';
+import { labelBox, mergesRows, minutesFromPoint, type Segment } from '../core/layout';
 import { readableInk } from '../core/colors';
 import { usePlanner } from '../store/usePlanner';
 
@@ -48,18 +48,30 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
     window.addEventListener('pointerup', onUp);
   }
 
+  // Inset each segment so the thickened grid lines stay visible around it, framing
+  // the block like the ruled cells of the paper sheet.
+  const GAP = 1.5;
+  // ...but a block's OWN consecutive full-width rows overlap by a hair instead, so
+  // the inter-row line is covered and a multi-hour block reads as one big shape.
+  const OVERLAP = 1.5;
+  const byRow = new Map<number, Segment>();
+  for (const s of segments) byRow.set(s.rowIndex, s);
+
+  const lb = labelBox(segments, rowH);
+
   return (
     <>
       {segments.map((s, i) => {
         const height = rowH / s.laneCount;
-        const top = s.rowIndex * rowH + s.lane * height;
-        // Inset each segment so the thickened grid lines stay visible around it,
-        // framing the block like the ruled cells of the paper sheet.
-        const GAP = 1.5;
+        const base = s.rowIndex * rowH + s.lane * height;
+        const mergeTop = mergesRows(byRow.get(s.rowIndex - 1), s);
+        const mergeBottom = mergesRows(s, byRow.get(s.rowIndex + 1));
+        const top = base + (mergeTop ? -OVERLAP : GAP);
+        const bottom = base + height - (mergeBottom ? -OVERLAP : GAP);
         return (
           <div
             key={i}
-            className="block"
+            className={`block${mergeTop ? ' block--mtop' : ''}${mergeBottom ? ' block--mbot' : ''}`}
             onPointerDown={(e) => startDrag('move', e)}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -67,14 +79,13 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
               if (next != null) edit(block.id, { label: next });
             }}
             style={{
-              position: 'absolute', top: top + GAP, height: height - 2 * GAP,
+              position: 'absolute', top, height: bottom - top,
               left: `calc(${s.leftPct}% + ${GAP}px)`, width: `calc(${s.widthPct}% - ${2 * GAP}px)`,
               background: color, overflow: 'hidden', boxSizing: 'border-box', cursor: 'move',
               outline: selected ? '2px solid var(--accent)' : 'none', outlineOffset: '-1px',
               '--print-color': color,
             } as React.CSSProperties}
           >
-            {s.isFirst && <span className="block__label" style={{ color: ink }}>{block.label}</span>}
             {s.isFirst && !selected && block.source === 'todoist' && block.sourceId && refNumber != null && (
               <span className="block__ref" style={{ color: ink }}>#{refNumber}</span>
             )}
@@ -104,6 +115,18 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
           </div>
         );
       })}
+      {/* One label, centred in the block's largest solid rectangle rather than over
+          all of its segments — a block that wraps past the hour is L-shaped, and the
+          centre of that L falls outside the colour. pointer-events:none so the
+          coloured segments underneath still receive the drag/click. */}
+      {lb && (
+        <div className="block__label-box" style={{
+          position: 'absolute', top: lb.top, height: lb.height,
+          left: `${lb.left}%`, width: `${lb.width}%`,
+        }}>
+          <span className="block__label" style={{ color: ink }}>{block.label}</span>
+        </div>
+      )}
     </>
   );
 }

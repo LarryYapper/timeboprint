@@ -60,4 +60,12 @@ describe('assignColors', () => {
     const map = assignColors([a, b], palette);
     expect(map[a.id]).not.toBe(map[b.id]);
   });
+
+  // Diagonally-touching blocks (corner contact only) must also differ.
+  it('gives diagonally-adjacent blocks different colors', () => {
+    const a = mk({ startMin: 16 * 60 + 45, endMin: 17 * 60 });     // row 16, quarter 3 (bottom-right)
+    const b = mk({ startMin: 17 * 60, endMin: 17 * 60 + 45 });     // row 17, quarters 0..2 (top-left)
+    const map = assignColors([a, b], palette);
+    expect(map[a.id]).not.toBe(map[b.id]);
+  });
 });

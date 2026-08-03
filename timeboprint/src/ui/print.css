@@ -14,35 +14,33 @@
     overflow: hidden;
   }
 
-  /* Print blocks with colored frame and text */
-  .blocks > * {
+  /* Print block segments as a coloured frame (the label overlay stays borderless). */
+  .blocks > .block {
     background: transparent !important;
     border: 4px solid var(--print-color) !important;
-    color: var(--print-color) !important;
+    outline: none !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+  /* Drop the internal border where a block's own rows merge, so a multi-hour block
+     prints as one outline rather than stacked boxes. */
+  .blocks > .block--mtop { border-top: none !important; }
+  .blocks > .block--mbot { border-bottom: none !important; }
 
-  .blocks > * * {
-    color: inherit !important;
-  }
-
-  /* Labels print in near-black instead of inheriting the block's colour: the
-     pale palette stops (sand, peach, sage) read fine as a frame but wash out
-     as text on white, and that contrast is the first thing lost at a distance.
-     The frame still carries the category. */
-  .blocks > * .block__label,
-  .blocks > * .block__ref {
+  /* Labels print in near-black instead of the block's colour: the pale palette
+     stops (sand, peach, sage) read fine as a frame but wash out as text on white,
+     and that contrast is the first thing lost at a distance. */
+  .blocks .block__label,
+  .blocks .block__ref {
     color: var(--ink) !important;
   }
 
-  .blocks > * .block__label { font-size: 14px; font-weight: 700; }
-  .blocks > * .block__ref { font-size: 11.5px; }
+  .blocks .block__label { font-size: 14px; font-weight: 700; }
+  .blocks .block__ref { font-size: 11.5px; }
 
   /* Hour numerals are the sheet's wayfinding at a glance. */
   .grid__hour { font-size: 22px; }
 
-  .blocks > * { outline: none !important; }
   .block__actions, .block__handle { display: none !important; }
 }
 

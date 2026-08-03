@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layoutDay, minutesFromPoint, type Segment } from './layout';
+import { labelBox, layoutDay, minutesFromPoint, type Segment } from './layout';
 import type { Block } from './model';
 
 const block = (id: string, startMin: number, endMin: number): Block => ({
@@ -48,6 +48,51 @@ describe('layoutDay', () => {
     const out = seg(layoutDay([block('a', 5 * 60, 6 * 60 + 30)], 6, 23), 'a');
     expect(out).toHaveLength(1); // only the 6:00–6:30 part survives
     expect(out[0]).toMatchObject({ rowIndex: 0, leftPct: 0, widthPct: 50 });
+  });
+});
+
+describe('labelBox', () => {
+  const boxOf = (b: Block, rowH = 40) => labelBox(seg(layoutDay([b], 6, 23), b.id), rowH);
+
+  it('covers the single segment of a within-the-hour block', () => {
+    expect(boxOf(block('a', 7 * 60 + 15, 7 * 60 + 45)))
+      .toEqual({ top: 40, height: 40, left: 25, width: 50 });
+  });
+
+  it('spans both rows when a block covers the same quarters in each', () => {
+    expect(boxOf(block('a', 7 * 60, 9 * 60)))
+      .toEqual({ top: 40, height: 80, left: 0, width: 100 });
+  });
+
+  it('stays inside the colour when the block wraps past the hour (L-shaped)', () => {
+    // 11:45–12:30 = last quarter of row 5 + first half of row 6. The bounding box of
+    // those two segments is the whole width of both rows, most of which is empty.
+    const box = boxOf(block('a', 11 * 60 + 45, 12 * 60 + 30));
+    expect(box).toEqual({ top: 240, height: 40, left: 0, width: 50 }); // the bigger half
+  });
+
+  it('picks the earliest of two equally sized wrapped halves', () => {
+    // 12:30–13:30 = second half of row 6 + first half of row 7.
+    expect(boxOf(block('a', 12 * 60 + 30, 13 * 60 + 30)))
+      .toEqual({ top: 240, height: 40, left: 50, width: 50 });
+  });
+
+  it('prefers a whole row over the part-row it wraps from', () => {
+    // 9:30–11:00 = second half of row 3 + the whole of row 4. Centring over both would
+    // put the label on the boundary, half of it in the empty part of row 3.
+    expect(boxOf(block('a', 9 * 60 + 30, 11 * 60)))
+      .toEqual({ top: 160, height: 40, left: 0, width: 100 });
+  });
+
+  it('never merges rows across stacked lanes', () => {
+    const out = layoutDay([block('a', 7 * 60, 9 * 60), block('b', 7 * 60, 9 * 60)], 6, 23);
+    const a = seg(out, 'a');
+    const lane = a[0].lane;
+    expect(labelBox(a, 40)).toEqual({ top: 40 + lane * 20, height: 20, left: 0, width: 100 });
+  });
+
+  it('returns null when the block has no visible segments', () => {
+    expect(labelBox([], 40)).toBeNull();
   });
 });
 
