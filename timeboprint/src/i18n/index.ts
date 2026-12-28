@@ -469,6 +469,7 @@ const cs = {
   updateDownloadBtn: 'Otevřít vydání',
   updateDownloading: (pct: number) => `Stahování aktualizace (${pct} %)…`,
   updateInstalling: 'Instalace aktualizace a restart…',
+  updateLaterBtn: 'Později',
   updateDismissAria: 'Skrýt upozornění na aktualizaci',
 
   // Setup wizard
@@ -920,6 +921,7 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   updateDownloadBtn: 'Open release',
   updateDownloading: (pct: number) => `Downloading update (${pct}%)…`,
   updateInstalling: 'Installing update & restarting…',
+  updateLaterBtn: 'Later',
   updateDismissAria: 'Dismiss update banner',
 
   // Setup wizard

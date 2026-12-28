@@ -371,6 +371,39 @@ export function SettingsDialog({
             {effectiveTab === 'general' && (
               <>
                 <div className="settings-card">
+                  <div className="settings-card__head">
+                    <div className="settings-card__title">{t.updatesHeading}</div>
+                    <div className="field--row">
+                      {onOpenWizard && (
+                        <button type="button" className="btn btn--sm" onClick={onOpenWizard}>
+                          {t.wizardRunAgainBtn}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        disabled={checkingUpdate}
+                        onClick={() => void checkForUpdate(true)}
+                      >
+                        {checkingUpdate ? t.updateCheckingBtn : t.updateCheckBtn}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="dialog__hint" style={{ marginTop: 0 }}>
+                    {t.updateCurrentVersion(updateInfo?.currentVersion ?? '1.5.0')}
+                    {updateInfo && !updateInfo.error && (
+                      <>
+                        {' · '}
+                        {updateInfo.updateAvailable && updateInfo.latestVersion
+                          ? t.updateAvailableBanner(updateInfo.latestVersion)
+                          : t.updateUpToDate}
+                      </>
+                    )}
+                    {updateInfo?.error && <> · {updateInfo.error}</>}
+                  </div>
+                </div>
+
+                <div className="settings-card">
                   <div className="settings-grid-2">
                     <div className="field" style={{ marginBottom: 0 }}>
                       <label>{t.languageHeading}</label>
@@ -513,39 +546,6 @@ export function SettingsDialog({
                         </button>
                       );
                     })}
-                  </div>
-                </div>
-
-                <div className="settings-card">
-                  <div className="settings-card__head">
-                    <div className="settings-card__title">{t.updatesHeading}</div>
-                    <div className="field--row">
-                      {onOpenWizard && (
-                        <button type="button" className="btn btn--sm" onClick={onOpenWizard}>
-                          {t.wizardRunAgainBtn}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn--sm"
-                        disabled={checkingUpdate}
-                        onClick={() => void checkForUpdate(true)}
-                      >
-                        {checkingUpdate ? t.updateCheckingBtn : t.updateCheckBtn}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="dialog__hint" style={{ marginTop: 0 }}>
-                    {t.updateCurrentVersion(updateInfo?.currentVersion ?? '1.0.0')}
-                    {updateInfo && !updateInfo.error && (
-                      <>
-                        {' · '}
-                        {updateInfo.updateAvailable && updateInfo.latestVersion
-                          ? t.updateAvailableBanner(updateInfo.latestVersion)
-                          : t.updateUpToDate}
-                      </>
-                    )}
-                    {updateInfo?.error && <> · {updateInfo.error}</>}
                   </div>
                 </div>
               </>
