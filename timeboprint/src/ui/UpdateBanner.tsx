@@ -50,6 +50,15 @@ export function UpdateBanner() {
     return () => webview.removeEventListener('message', onMessage);
   }, []);
 
+  useEffect(() => {
+    if (!updateInfo?.updateAvailable || updateDismissed || progress) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dismissUpdateBanner();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [updateInfo?.updateAvailable, updateDismissed, progress, dismissUpdateBanner]);
+
   if (!updateInfo?.updateAvailable || !updateInfo.latestVersion || updateDismissed) {
     return null;
   }
@@ -68,22 +77,81 @@ export function UpdateBanner() {
   };
 
   return (
-    <div className="update-banner no-print" role="status">
-      <div className="update-banner__inner">
-        <span className="update-banner__text">
-          {progress
-            ? progress.percent >= 100
-              ? t.updateInstalling
-              : t.updateDownloading(progress.percent)
-            : t.updateAvailableBanner(updateInfo.latestVersion)}
-          {error && <span className="update-banner__err"> — {error}</span>}
-        </span>
+    <div
+      className="dialog no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.updateAvailableBanner(updateInfo.latestVersion)}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !progress) dismissUpdateBanner();
+      }}
+    >
+      <div className="dialog__card dialog__card--slim update-modal">
+        <div className="update-modal__head">
+          <div>
+            <div className="update-modal__eyebrow">{t.updatesHeading}</div>
+            <h3 className="update-modal__title">
+              {t.updateAvailableBanner(updateInfo.latestVersion)}
+            </h3>
+          </div>
+          {!progress && (
+            <button
+              type="button"
+              className="btn btn--icon btn--ghost btn--sm"
+              aria-label={t.updateDismissAria}
+              onClick={dismissUpdateBanner}
+            >
+              ✕
+            </button>
+          )}
+        </div>
 
-        <div className="update-banner__actions">
+        <div className="update-modal__versions">
+          <span className="badge">v{updateInfo.currentVersion}</span>
+          <span className="update-modal__arrow" aria-hidden="true">→</span>
+          <span className="badge badge--ok">v{updateInfo.latestVersion}</span>
+        </div>
+
+        {updateInfo.releaseNotes && (
+          <div className="update-modal__notes">{updateInfo.releaseNotes}</div>
+        )}
+
+        {progress && (
+          <div className="update-modal__progress">
+            <div className="update-modal__progress-label">
+              {progress.percent >= 100
+                ? t.updateInstalling
+                : t.updateDownloading(progress.percent)}
+            </div>
+            <div className="update-modal__progress-track">
+              <div
+                className="update-modal__progress-fill"
+                style={{ width: `${Math.min(100, Math.max(4, progress.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="toolbar__banner toolbar__banner--error" role="alert" style={{ borderRadius: 4 }}>
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="update-modal__foot">
+          <button
+            type="button"
+            className="btn"
+            disabled={Boolean(progress)}
+            onClick={dismissUpdateBanner}
+          >
+            {t.updateLaterBtn}
+          </button>
+
           {hasDesktopInstaller ? (
             <button
               type="button"
-              className="btn btn--primary btn--sm"
+              className="btn btn--primary"
               disabled={Boolean(progress)}
               onClick={handleInstall}
             >
@@ -92,7 +160,7 @@ export function UpdateBanner() {
           ) : (
             updateInfo.releaseUrl && (
               <a
-                className="btn btn--primary btn--sm"
+                className="btn btn--primary"
                 href={updateInfo.releaseUrl}
                 target="_blank"
                 rel="noreferrer"
@@ -101,14 +169,6 @@ export function UpdateBanner() {
               </a>
             )
           )}
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            aria-label={t.updateDismissAria}
-            onClick={dismissUpdateBanner}
-          >
-            ✕
-          </button>
         </div>
       </div>
     </div>
