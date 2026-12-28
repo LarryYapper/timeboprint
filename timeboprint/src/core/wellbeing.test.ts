@@ -202,6 +202,19 @@ describe('analyzeWellbeing — hunger gaps & afternoon/evening snacks', () => {
     expect(formatMinHHMM(eveIssue!.suggestedStartMin)).toBe('20:45');
   });
 
+  it('treats TV shows, movies, and book blocks as restful leisure rather than work fatigue', () => {
+    const doc = mkDoc([
+      createBlock({ label: 'Past Lives', startMin: h(19), endMin: h(21, 30), color: '#588985', source: 'manual', sourceId: 'movie:123' }),
+      createBlock({ label: 'Severance · S02E01', startMin: h(14), endMin: h(16, 30), color: '#588985', source: 'manual', sourceId: 'tv:show1' }),
+    ]);
+    const report = analyzeWellbeing(doc, {
+      requireAfternoonSnack: false,
+      requireEveningSnack: false,
+      maxHungerGapMin: 1440,
+    });
+    expect(report.issues).toEqual([]);
+  });
+
   it('formats durations naturally in Czech and English', () => {
     expect(formatDurationHuman(180, 'cs')).toBe('3 h');
     expect(formatDurationHuman(210, 'cs')).toBe('3,5 h');

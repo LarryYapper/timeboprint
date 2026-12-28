@@ -22,6 +22,8 @@ export interface WellbeingIssue {
   /** Recommended 15-min block start time to resolve this issue with 1 click. */
   suggestedStartMin: number;
   suggestedDurationMin: number;
+  /** Ranked alternative 15-min start times (including suggestedStartMin first, up to 3 options). */
+  candidateSlots?: number[];
 }
 
 export interface WellbeingReport {
@@ -62,6 +64,15 @@ export function classifyBlock(block: Block): BlockWellbeingKind {
 
   if (FOOD_RE.test(norm) || colorLower === CATEGORY.meal.toLowerCase()) {
     return 'food';
+  }
+
+  // Leisure media blocks (TV shows, movies, books) are restful — never count as work fatigue.
+  if (
+    block.sourceId?.startsWith('tv:')
+    || block.sourceId?.startsWith('movie:')
+    || block.sourceId?.startsWith('book:')
+  ) {
+    return 'break';
   }
 
   if (
@@ -140,18 +151,45 @@ function computeAwakeWindow(doc: DayDoc, classified: Array<{ block: Block; kind:
   return { startMin: awakeStart, endMin: awakeEnd };
 }
 
+/**
+ * Overlap priority tiers when picking a slot for a break or snack:
+ * 0 = completely free slot
+ * 1 = only routine / leisure (e.g. evening routine or TV)
+ * 2 = overlaps movable work (Todoist / manual)
+ * 3 = overlaps a fixed Google Calendar event (avoid whenever possible)
+ */
 function overlapTier(
   classified: Array<{ block: Block; kind: BlockWellbeingKind }>,
   startMin: number,
   endMin: number,
-): 0 | 1 | 2 {
-  let hasRoutine = false;
+): 0 | 1 | 2 | 3 {
+  let worst: 0 | 1 | 2 | 3 = 0;
   for (const { block, kind } of classified) {
     if (block.endMin <= startMin || block.startMin >= endMin) continue;
-    if (kind !== 'routine') return 2;
-    hasRoutine = true;
+    if (block.source === 'calendar') return 3;
+    if (kind !== 'routine' && kind !== 'break') {
+      if (worst < 2) worst = 2;
+    } else if (worst < 1) {
+      worst = 1;
+    }
   }
-  return hasRoutine ? 1 : 0;
+  return worst;
+}
+
+const NIGHT_ROUTINE_RE = /\b(nocni|night|bedtime)\b/;
+
+function pickDistinctTopSlots(sortedCandidates: number[], maxCount = 3): number[] {
+  const picked: number[] = [];
+  for (const s of sortedCandidates) {
+    if (picked.every((p) => Math.abs(p - s) >= 30)) {
+      picked.push(s);
+      if (picked.length >= maxCount) break;
+    }
+  }
+  if (picked.length === 0 && sortedCandidates.length > 0) {
+    picked.push(sortedCandidates[0]);
+  }
+  return picked;
 }
 
 function snap15(min: number): number {
@@ -197,19 +235,19 @@ function workMinutesBetween(
   return total;
 }
 
-function chooseBreakSlot(
+function chooseBreakSlots(
   classified: Array<{ block: Block; kind: BlockWellbeingKind }>,
   rangeStart: number,
   rangeEnd: number,
   maxWorkMin: number,
   dayStart: number,
   dayEnd: number,
-): number {
+): number[] {
   const dur = QUICK_FIX_DUR;
   const minS = Math.max(dayStart, Math.ceil(rangeStart / 15) * 15);
   const maxS = Math.min(dayEnd - dur, Math.floor((rangeEnd - dur) / 15) * 15);
   if (maxS <= minS) {
-    return Math.max(dayStart, Math.min(dayEnd - dur, snap15((rangeStart + rangeEnd - dur) / 2)));
+    return [Math.max(dayStart, Math.min(dayEnd - dur, snap15((rangeStart + rangeEnd - dur) / 2)))];
   }
 
   const allCandidates: number[] = [];
@@ -219,7 +257,7 @@ function chooseBreakSlot(
     }
   }
   if (allCandidates.length === 0) {
-    return Math.max(dayStart, Math.min(dayEnd - dur, snap15((rangeStart + rangeEnd - dur) / 2)));
+    return [Math.max(dayStart, Math.min(dayEnd - dur, snap15((rangeStart + rangeEnd - dur) / 2)))];
   }
 
   // Prefer slots where 1 break keeps both before & after <= maxWorkMin
@@ -244,23 +282,25 @@ function chooseBreakSlot(
       ? (rangeStart + rangeEnd - dur) / 2
       : Math.min(rangeEnd - dur, rangeStart + maxWorkMin - dur);
 
-  return [...pool].sort((a, b) => {
+  const ranked = [...pool].sort((a, b) => {
     const tierDiff = overlapTier(classified, a, a + dur) - overlapTier(classified, b, b + dur);
     if (tierDiff !== 0) return tierDiff;
     const distDiff = Math.abs(a - idealTarget) - Math.abs(b - idealTarget);
     if (distDiff !== 0) return distDiff;
     return slotNeatness(a) - slotNeatness(b);
-  })[0];
+  });
+  return pickDistinctTopSlots(ranked, 3);
 }
 
-function chooseSnackSlot(
+function chooseSnackSlots(
   classified: Array<{ block: Block; kind: BlockWellbeingKind }>,
   rangeStart: number,
   rangeEnd: number,
   maxHungerGapMin: number,
   dayStart: number,
   dayEnd: number,
-): number {
+  hardMaxEnd?: number,
+): number[] {
   const dur = QUICK_FIX_DUR;
   const span = rangeEnd - rangeStart;
   // Don't suggest a snack right after a meal ends or right before the next meal/sleep.
@@ -282,12 +322,16 @@ function chooseSnackSlot(
     winEnd = Math.min(rangeEnd - dur - 15, rangeStart + maxHungerGapMin);
   }
 
+  if (hardMaxEnd !== undefined) {
+    winEnd = Math.min(winEnd, hardMaxEnd - dur);
+  }
+
   const minS = Math.max(dayStart, Math.ceil(winStart / 15) * 15);
   const maxS = Math.min(dayEnd - dur, Math.floor(winEnd / 15) * 15);
   const idealMid = Math.max(winStart, Math.min(winEnd, (rangeStart + rangeEnd - dur) / 2));
 
   if (maxS < minS) {
-    return Math.max(dayStart, Math.min(dayEnd - dur, snap15((rangeStart + rangeEnd - dur) / 2)));
+    return [Math.max(dayStart, Math.min(dayEnd - dur, snap15((rangeStart + rangeEnd - dur) / 2)))];
   }
 
   const candidates: number[] = [];
@@ -295,13 +339,14 @@ function chooseSnackSlot(
     candidates.push(s);
   }
 
-  return candidates.sort((a, b) => {
+  const ranked = candidates.sort((a, b) => {
     const tierDiff = overlapTier(classified, a, a + dur) - overlapTier(classified, b, b + dur);
     if (tierDiff !== 0) return tierDiff;
     const distDiff = Math.abs(a - idealMid) - Math.abs(b - idealMid);
     if (distDiff !== 0) return distDiff;
     return slotNeatness(a) - slotNeatness(b);
-  })[0];
+  });
+  return pickDistinctTopSlots(ranked, 3);
 }
 
 export function analyzeWellbeing(
@@ -382,6 +427,14 @@ export function analyzeWellbeing(
 
   const flushStreak = () => {
     if (workAccum > cfg.maxWorkStreakMin && streakStart >= 0 && streakEnd > streakStart) {
+      const slots = chooseBreakSlots(
+        classified,
+        streakStart,
+        streakEnd,
+        cfg.maxWorkStreakMin,
+        dayStart,
+        dayEnd,
+      );
       issues.push({
         id: `break:${streakStart}-${streakEnd}`,
         kind: 'break_needed',
@@ -389,15 +442,9 @@ export function analyzeWellbeing(
         startMin: streakStart,
         endMin: streakEnd,
         durationMin: workAccum,
-        suggestedStartMin: chooseBreakSlot(
-          classified,
-          streakStart,
-          streakEnd,
-          cfg.maxWorkStreakMin,
-          dayStart,
-          dayEnd,
-        ),
+        suggestedStartMin: slots[0],
         suggestedDurationMin: QUICK_FIX_DUR,
+        candidateSlots: slots,
       });
     }
     workAccum = 0;
@@ -470,6 +517,14 @@ export function analyzeWellbeing(
       );
       if (!hasAfternoonSnack) {
         coveredGapKeys.add(gapKey(aftStart, aftEnd));
+        const slots = chooseSnackSlots(
+          classified,
+          aftStart,
+          aftEnd,
+          cfg.maxHungerGapMin,
+          dayStart,
+          dayEnd,
+        );
         issues.push({
           id: `aft-snack:${aftStart}-${aftEnd}`,
           kind: 'missing_afternoon_snack',
@@ -477,15 +532,9 @@ export function analyzeWellbeing(
           startMin: aftStart,
           endMin: aftEnd,
           durationMin: aftEnd - aftStart,
-          suggestedStartMin: chooseSnackSlot(
-            classified,
-            aftStart,
-            aftEnd,
-            cfg.maxHungerGapMin,
-            dayStart,
-            dayEnd,
-          ),
+          suggestedStartMin: slots[0],
           suggestedDurationMin: QUICK_FIX_DUR,
+          candidateSlots: slots,
         });
       }
     }
@@ -493,13 +542,32 @@ export function analyzeWellbeing(
 
   if (cfg.requireEveningSnack) {
     const eveStart = dinnerBlock ? dinnerBlock.endMin : Math.max(awakeStart, 19 * 60);
+    // Prefer finishing evening snacks before Night routine ("Noční rutina") starts
+    const nightRoutine = classified.find(
+      ({ block, kind }) =>
+        kind === 'routine'
+        && block.startMin >= 20 * 60
+        && NIGHT_ROUTINE_RE.test(stripDiacriticsLower(block.label)),
+    );
     const eveEnd = awakeEnd;
-    if (eveEnd - eveStart >= 45) {
+    const hardMaxEnd = nightRoutine && nightRoutine.block.startMin > eveStart + 60
+      ? Math.min(eveEnd, nightRoutine.block.startMin)
+      : undefined;
+    if (eveEnd - eveStart >= 150) {
       const hasEveningSnack = foodBlocks.some(
         (f) => f !== dinnerBlock && f.endMin > eveStart && f.startMin < eveEnd,
       );
       if (!hasEveningSnack) {
         coveredGapKeys.add(gapKey(eveStart, eveEnd));
+        const slots = chooseSnackSlots(
+          classified,
+          eveStart,
+          eveEnd,
+          cfg.maxHungerGapMin,
+          dayStart,
+          dayEnd,
+          hardMaxEnd,
+        );
         issues.push({
           id: `eve-snack:${eveStart}-${eveEnd}`,
           kind: 'missing_evening_snack',
@@ -507,15 +575,9 @@ export function analyzeWellbeing(
           startMin: eveStart,
           endMin: eveEnd,
           durationMin: eveEnd - eveStart,
-          suggestedStartMin: chooseSnackSlot(
-            classified,
-            eveStart,
-            eveEnd,
-            cfg.maxHungerGapMin,
-            dayStart,
-            dayEnd,
-          ),
+          suggestedStartMin: slots[0],
           suggestedDurationMin: QUICK_FIX_DUR,
+          candidateSlots: slots,
         });
       }
     }
@@ -548,6 +610,14 @@ export function analyzeWellbeing(
     if (coveredGapKeys.has(gapKey(g.startMin, g.endMin))) continue;
     const gapDur = g.endMin - g.startMin;
     if (gapDur > cfg.maxHungerGapMin) {
+      const slots = chooseSnackSlots(
+        classified,
+        g.startMin,
+        g.endMin,
+        cfg.maxHungerGapMin,
+        dayStart,
+        dayEnd,
+      );
       issues.push({
         id: `hunger:${g.startMin}-${g.endMin}`,
         kind: 'hunger_gap',
@@ -555,15 +625,9 @@ export function analyzeWellbeing(
         startMin: g.startMin,
         endMin: g.endMin,
         durationMin: gapDur,
-        suggestedStartMin: chooseSnackSlot(
-          classified,
-          g.startMin,
-          g.endMin,
-          cfg.maxHungerGapMin,
-          dayStart,
-          dayEnd,
-        ),
+        suggestedStartMin: slots[0],
         suggestedDurationMin: QUICK_FIX_DUR,
+        candidateSlots: slots,
       });
     }
   }

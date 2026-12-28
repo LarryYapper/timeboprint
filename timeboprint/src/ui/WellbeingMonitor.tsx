@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppLanguage } from '../../shared/types.ts';
 import {
+  classifyBlock,
   formatDurationHuman,
   formatMinHHMM,
   type WellbeingIssue,
@@ -28,6 +29,55 @@ function describeWellbeingIssue(
   }
 }
 
+function WellbeingDayStrip({ report }: { report: WellbeingReport }) {
+  const { t } = useT();
+  const doc = usePlanner((s) => s.doc);
+  if (!doc) return null;
+  const span = Math.max(60, report.awakeEndMin - report.awakeStartMin);
+  const toPct = (m: number) =>
+    `${Math.max(0, Math.min(100, ((m - report.awakeStartMin) / span) * 100))}%`;
+  const toWidth = (a: number, b: number) =>
+    `${Math.max(2, Math.min(100, ((b - a) / span) * 100))}%`;
+
+  const restBlocks = doc.blocks
+    .map((b) => ({ block: b, kind: classifyBlock(b) }))
+    .filter(({ block, kind }) =>
+      (kind === 'food' || kind === 'break')
+      && block.endMin > report.awakeStartMin
+      && block.startMin < report.awakeEndMin,
+    );
+
+  return (
+    <div className="wellbeing-strip" aria-label={t.wellbeingTimelineAria}>
+      <span className="wellbeing-strip__edge">{formatMinHHMM(report.awakeStartMin)}</span>
+      <div className="wellbeing-strip__track">
+        {report.issues.map((iss) => (
+          <span
+            key={`w-${iss.id}`}
+            className={`wellbeing-strip__seg wellbeing-strip__seg--warn-${iss.fixKind}`}
+            style={{ left: toPct(iss.startMin), width: toWidth(iss.startMin, iss.endMin) }}
+          />
+        ))}
+        {restBlocks.map(({ block, kind }) => (
+          <span
+            key={`b-${block.id}`}
+            className={`wellbeing-strip__seg wellbeing-strip__seg--${kind}`}
+            style={{
+              left: toPct(Math.max(report.awakeStartMin, block.startMin)),
+              width: toWidth(
+                Math.max(report.awakeStartMin, block.startMin),
+                Math.min(report.awakeEndMin, block.endMin),
+              ),
+            }}
+            title={`${block.label} (${formatMinHHMM(block.startMin)}–${formatMinHHMM(block.endMin)})`}
+          />
+        ))}
+      </div>
+      <span className="wellbeing-strip__edge">{formatMinHHMM(report.awakeEndMin)}</span>
+    </div>
+  );
+}
+
 export function WellbeingIssueList({ issues }: { issues: WellbeingIssue[] }) {
   const { lang, t } = useT();
   const insertWellbeingFix = usePlanner((s) => s.insertWellbeingFix);
@@ -38,11 +88,18 @@ export function WellbeingIssueList({ issues }: { issues: WellbeingIssue[] }) {
     <div className="wellbeing-list">
       {issues.map((issue) => {
         const rangeText = `${formatMinHHMM(issue.startMin)}–${formatMinHHMM(issue.endMin)}`;
-        const fixTime = formatMinHHMM(issue.suggestedStartMin);
+        const slots =
+          issue.candidateSlots && issue.candidateSlots.length > 0
+            ? issue.candidateSlots
+            : [issue.suggestedStartMin];
+        const primarySlot = slots[0];
+        const altSlots = slots.slice(1, 3);
+        const primaryTime = formatMinHHMM(primarySlot);
         const btnText =
           issue.fixKind === 'snack'
-            ? t.wellbeingInsertSnackBtn(fixTime)
-            : t.wellbeingInsertBreakBtn(fixTime);
+            ? t.wellbeingInsertSnackBtn(primaryTime)
+            : t.wellbeingInsertBreakBtn(primaryTime);
+
         return (
           <div
             key={issue.id}
@@ -50,31 +107,18 @@ export function WellbeingIssueList({ issues }: { issues: WellbeingIssue[] }) {
             onMouseEnter={() => setHoveredIssue(issue.id)}
             onMouseLeave={() => setHoveredIssue(null)}
           >
-            <div className="wellbeing-item__info">
-              <div className="wellbeing-item__range">
-                <span
-                  className={`wellbeing-item__dot wellbeing-item__dot--${issue.fixKind}`}
-                />
-                <span>{rangeText}</span>
+            <div className="wellbeing-item__top">
+              <div className="wellbeing-item__info">
+                <div className="wellbeing-item__range">
+                  <span className={`wellbeing-item__icon wellbeing-item__icon--${issue.fixKind}`}>
+                    {issue.fixKind === 'snack' ? <SnackIcon /> : <BreakIcon />}
+                  </span>
+                  <span>{rangeText}</span>
+                </div>
+                <div className="wellbeing-item__desc">
+                  {describeWellbeingIssue(issue, lang, t)}
+                </div>
               </div>
-              <div className="wellbeing-item__desc">
-                {describeWellbeingIssue(issue, lang, t)}
-              </div>
-            </div>
-            <div className="wellbeing-item__actions">
-              <button
-                type="button"
-                className={`btn btn--sm wellbeing-item__fix wellbeing-item__fix--${issue.fixKind}`}
-                onClick={() =>
-                  insertWellbeingFix({
-                    fixKind: issue.fixKind,
-                    startMin: issue.suggestedStartMin,
-                    durationMin: issue.suggestedDurationMin,
-                  })
-                }
-              >
-                {btnText}
-              </button>
               <button
                 type="button"
                 className="btn btn--icon btn--ghost btn--sm wellbeing-item__dismiss"
@@ -84,6 +128,38 @@ export function WellbeingIssueList({ issues }: { issues: WellbeingIssue[] }) {
               >
                 ×
               </button>
+            </div>
+
+            <div className="wellbeing-item__slots">
+              <button
+                type="button"
+                className={`btn btn--sm wellbeing-item__fix wellbeing-item__fix--${issue.fixKind}`}
+                onClick={() =>
+                  insertWellbeingFix({
+                    fixKind: issue.fixKind,
+                    startMin: primarySlot,
+                    durationMin: issue.suggestedDurationMin,
+                  })
+                }
+              >
+                {btnText}
+              </button>
+              {altSlots.map((slotMin) => (
+                <button
+                  key={slotMin}
+                  type="button"
+                  className="btn btn--sm wellbeing-item__alt"
+                  onClick={() =>
+                    insertWellbeingFix({
+                      fixKind: issue.fixKind,
+                      startMin: slotMin,
+                      durationMin: issue.suggestedDurationMin,
+                    })
+                  }
+                >
+                  {formatMinHHMM(slotMin)}
+                </button>
+              ))}
             </div>
           </div>
         );
@@ -195,6 +271,8 @@ export function WellbeingMonitor({
               </button>
             )}
           </div>
+
+          <WellbeingDayStrip report={report} />
 
           {count === 0 ? (
             <div className="wellbeing-pop__ok">{t.wellbeingAllOkMsg}</div>

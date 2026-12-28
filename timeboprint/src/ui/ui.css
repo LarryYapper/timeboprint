@@ -1090,3 +1090,83 @@
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }
+
+/* Upgraded Wellbeing Monitor popover & day strip */
+.wellbeing-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0 4px;
+}
+.wellbeing-strip__edge {
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  flex: 0 0 auto;
+}
+.wellbeing-strip__track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--desk);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.wellbeing-strip__seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+}
+.wellbeing-strip__seg--food {
+  background: #d97706;
+  z-index: 2;
+}
+.wellbeing-strip__seg--break {
+  background: #2f7d76;
+  z-index: 2;
+}
+.wellbeing-strip__seg--warn-snack {
+  background: rgba(217, 119, 6, 0.25);
+  z-index: 1;
+}
+.wellbeing-strip__seg--warn-break {
+  background: rgba(224, 90, 71, 0.25);
+  z-index: 1;
+}
+.wellbeing-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+.wellbeing-item__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wellbeing-item__icon {
+  display: inline-flex;
+  align-items: center;
+}
+.wellbeing-item__icon--snack { color: #b45309; }
+.wellbeing-item__icon--break { color: #2f7d76; }
+.wellbeing-item__slots {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.wellbeing-item__alt {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  background: var(--paper);
+}
+.sidebar__empty--sync {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}

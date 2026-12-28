@@ -30,6 +30,9 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
   const tasks = usePlanner((s) => s.todoistTasks);
   const projects = usePlanner((s) => s.todoistProjects);
   const hasToken = usePlanner((s) => s.secretsStatus.hasTodoistToken);
+  const todoistSyncing = usePlanner((s) => s.todoistSyncing);
+  const todoistHasSynced = usePlanner((s) => s.todoistHasSynced);
+  const syncTodoist = usePlanner((s) => s.syncTodoist);
   const taskSyncStatus = usePlanner((s) => s.taskSyncStatus);
   const scheduleTask = usePlanner((s) => s.scheduleTaskOnGrid);
   const unscheduleBlock = usePlanner((s) => s.unscheduleTodoistBlock);
@@ -250,11 +253,15 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
   const primaryHeading =
     groups.mode === 'today' ? t.todaySection : groups.mode === 'tomorrow' ? t.tomorrowSection : doc.date;
 
+  const isWaitingForSync = !todoistHasSynced && tasks.length === 0;
+
   return (
     <aside className="sidebar no-print" aria-label={t.sidebarPlanning}>
       <div className="sidebar__head">
         <span className="sidebar__title">{modeHeading}</span>
-        <span className="badge">{t.pendingCount(totalPending)}</span>
+        <span className="badge">
+          {isWaitingForSync ? (todoistSyncing ? '…' : '—') : t.pendingCount(totalPending)}
+        </span>
       </div>
 
       <div className="sidebar__filters">
@@ -302,9 +309,27 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
       <div className="sidebar__section">
         <div className="sidebar__sec-head">
           <span>{primaryHeading}</span>
-          <span>{primary.length}</span>
+          <span>{isWaitingForSync ? '…' : primary.length}</span>
         </div>
-        {primary.length > 0 ? (
+        {isWaitingForSync ? (
+          <div className="sidebar__empty sidebar__empty--sync">
+            {todoistSyncing ? (
+              <span>{t.todoistSyncingMsg}</span>
+            ) : (
+              <>
+                <span>{t.todoistNotSyncedMsg}</span>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  style={{ marginTop: 8 }}
+                  onClick={() => void syncTodoist()}
+                >
+                  {t.todoistSyncNowBtn}
+                </button>
+              </>
+            )}
+          </div>
+        ) : primary.length > 0 ? (
           <div className="sidebar__cards">
             {primary.map((t) => renderTaskCard(t))}
           </div>

@@ -502,6 +502,10 @@ const cs = {
   undoDeleted: (label: string) => `Blok „${label}“ odstraněn`,
   undoBtn: 'Zpět',
   clearSearchAria: 'Vymazat hledání',
+  todoistSyncingMsg: 'Načítám úkoly z Todoistu…',
+  todoistNotSyncedMsg: 'Todoist zatím není synchronizován.',
+  todoistSyncNowBtn: 'Synchronizovat',
+  wellbeingTimelineAria: 'Přehled dne — jídlo, pauzy a upozornění',
 };
 
 const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
@@ -954,6 +958,10 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   undoDeleted: (label: string) => `Removed “${label}”`,
   undoBtn: 'Undo',
   clearSearchAria: 'Clear search',
+  todoistSyncingMsg: 'Syncing Todoist tasks…',
+  todoistNotSyncedMsg: 'Todoist hasn’t synced yet.',
+  todoistSyncNowBtn: 'Sync now',
+  wellbeingTimelineAria: 'Day overview — meals, breaks, and warnings',
 };
 
 export type Messages = typeof cs;
