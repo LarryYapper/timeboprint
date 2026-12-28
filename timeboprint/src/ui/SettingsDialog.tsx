@@ -77,6 +77,30 @@ export function SettingsDialog({
   const [endHourDraft, setEndHourDraft] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [savingCreds, setSavingCreds] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<{ percent: number; status: string } | null>(null);
+  const [updateInstallErr, setUpdateInstallErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    const webview = window.chrome?.webview;
+    if (!webview) return;
+    const onMessage = (e: { data: unknown }) => {
+      const msg = e.data as { type?: string; payload?: Record<string, unknown> } | null;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'update-progress' && msg.payload) {
+        setUpdateProgress({
+          percent: Number(msg.payload.percent ?? 0),
+          status: String(msg.payload.status ?? ''),
+        });
+      } else if (msg.type === 'update-result' && msg.payload) {
+        if (!msg.payload.started && typeof msg.payload.error === 'string') {
+          setUpdateInstallErr(msg.payload.error);
+          setUpdateProgress(null);
+        }
+      }
+    };
+    webview.addEventListener('message', onMessage);
+    return () => webview.removeEventListener('message', onMessage);
+  }, []);
 
   const googleClientId = googleClientIdDraft ?? secretsStatus.googleClientId;
   const onAirServerUrl = onAirUrlDraft ?? secretsStatus.onAirServerUrl ?? '';
@@ -390,7 +414,7 @@ export function SettingsDialog({
                     </div>
                   </div>
                   <div className="dialog__hint" style={{ marginTop: 0 }}>
-                    {t.updateCurrentVersion(updateInfo?.currentVersion ?? '1.5.0')}
+                    {t.updateCurrentVersion(updateInfo?.currentVersion ?? '1.7.0')}
                     {updateInfo && !updateInfo.error && (
                       <>
                         {' · '}
@@ -401,6 +425,61 @@ export function SettingsDialog({
                     )}
                     {updateInfo?.error && <> · {updateInfo.error}</>}
                   </div>
+                  {updateInfo?.updateAvailable && updateInfo.latestVersion && (
+                    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {updateProgress && (
+                        <div className="update-modal__progress">
+                          <div className="update-modal__progress-label">
+                            {updateProgress.percent >= 100
+                              ? t.updateInstalling
+                              : t.updateDownloading(updateProgress.percent)}
+                          </div>
+                          <div className="update-modal__progress-track">
+                            <div
+                              className="update-modal__progress-fill"
+                              style={{ width: `${Math.min(100, Math.max(4, updateProgress.percent))}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {updateInstallErr && (
+                        <div className="dialog__hint" style={{ color: '#b91c1c', marginTop: 0 }}>
+                          {updateInstallErr}
+                        </div>
+                      )}
+                      <div className="field--row">
+                        {window.timeboDesktop && updateInfo.downloadUrl ? (
+                          <button
+                            type="button"
+                            className="btn btn--primary btn--sm"
+                            disabled={Boolean(updateProgress)}
+                            onClick={() => {
+                              setUpdateInstallErr(null);
+                              setUpdateProgress({ percent: 0, status: 'Downloading…' });
+                              window.timeboDesktop!.installUpdate({
+                                downloadUrl: updateInfo.downloadUrl!,
+                                fileName: updateInfo.fileName ?? 'TimeboPrint-Setup-x64.exe',
+                                version: updateInfo.latestVersion!,
+                              });
+                            }}
+                          >
+                            {t.updateInstallBtn} (v{updateInfo.latestVersion})
+                          </button>
+                        ) : (
+                          updateInfo.releaseUrl && (
+                            <a
+                              className="btn btn--primary btn--sm"
+                              href={updateInfo.releaseUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              {t.updateDownloadBtn} (v{updateInfo.latestVersion})
+                            </a>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="settings-card">
