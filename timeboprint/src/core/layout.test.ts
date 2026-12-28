@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { labelBox, layoutDay, minutesFromPoint, type Segment } from './layout';
+import { labelBox, labelBoxes, layoutDay, minutesFromPoint, type Segment } from './layout';
 import type { Block } from './model';
 
 const block = (id: string, startMin: number, endMin: number): Block => ({
-  id, label: id, startMin, endMin, colStart: 0, colSpan: 4, color: '#000', source: 'manual',
+  id, label: id, startMin, endMin, color: '#000', source: 'manual',
 });
 
 const seg = (segs: Segment[], blockId: string) => segs.filter((s) => s.blockId === blockId);
@@ -48,6 +48,34 @@ describe('layoutDay', () => {
     const out = seg(layoutDay([block('a', 5 * 60, 6 * 60 + 30)], 6, 23), 'a');
     expect(out).toHaveLength(1); // only the 6:00–6:30 part survives
     expect(out[0]).toMatchObject({ rowIndex: 0, leftPct: 0, widthPct: 50 });
+  });
+
+  it('fills full row height for non-overlapping portion and splits vertically only where blocks overlap', () => {
+    // Ranní rutina 07:00–08:00 + task 07:45–08:00
+    const out = layoutDay([
+      block('routine', 7 * 60, 8 * 60),
+      block('task', 7 * 60 + 45, 8 * 60),
+    ], 6, 23);
+
+    const routineSegs = seg(out, 'routine').sort((a, z) => a.leftPct - z.leftPct);
+    expect(routineSegs).toHaveLength(2);
+    expect(routineSegs[0]).toMatchObject({
+      rowIndex: 1, leftPct: 0, widthPct: 75, lane: 0, laneCount: 1, isFirst: true, isLast: false,
+    });
+    expect(routineSegs[1]).toMatchObject({
+      rowIndex: 1, leftPct: 75, widthPct: 25, lane: 0, laneCount: 2, isFirst: false, isLast: true,
+    });
+
+    const taskSegs = seg(out, 'task');
+    expect(taskSegs).toHaveLength(1);
+    expect(taskSegs[0]).toMatchObject({
+      rowIndex: 1, leftPct: 75, widthPct: 25, lane: 1, laneCount: 2, isFirst: true, isLast: true,
+    });
+
+    // Stepped same-row pieces collapse to a single primary label in the full-height region
+    expect(labelBoxes(routineSegs, 40)).toEqual([
+      { top: 40, height: 40, left: 0, width: 75, isPrimary: true },
+    ]);
   });
 });
 
@@ -94,6 +122,15 @@ describe('labelBox', () => {
   it('returns null when the block has no visible segments', () => {
     expect(labelBox([], 40)).toBeNull();
   });
+
+  it('returns all rectangles with primary marked for L-shaped wrapped blocks', () => {
+    // 18:45–19:30 = last quarter of 18:xx + first half of 19:xx
+    const boxes = labelBoxes(seg(layoutDay([block('a', 18 * 60 + 45, 19 * 60 + 30)], 6, 23), 'a'), 40);
+    expect(boxes).toEqual([
+      { top: 480, height: 40, left: 75, width: 25, isPrimary: false },
+      { top: 520, height: 40, left: 0, width: 50, isPrimary: true },
+    ]);
+  });
 });
 
 describe('minutesFromPoint', () => {
@@ -108,8 +145,10 @@ describe('minutesFromPoint', () => {
     expect(minutesFromPoint(200, 40, rect, 6, 23, 40)).toBe(7 * 60 + 30);
   });
 
-  it('snaps within the hour to 15-minute quarters', () => {
-    expect(minutesFromPoint(399, 0, rect, 6, 23, 40)).toBe(6 * 60 + 45);
+  it('snaps within the hour to 7.5-minute half-quarters', () => {
+    expect(minutesFromPoint(399, 0, rect, 6, 23, 40)).toBe(6 * 60 + 52.5);
+    // x=60 → 15% of the hour = 9 min → first half of the first quarter's second half
+    expect(minutesFromPoint(60, 0, rect, 6, 23, 40)).toBe(6 * 60 + 7.5);
   });
 
   it('clamps below the first row and above the last', () => {

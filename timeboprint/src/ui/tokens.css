@@ -1,25 +1,25 @@
 :root {
   --font-sans: 'Inter', 'Helvetica Neue', Arial, system-ui, sans-serif;
-  --font-serif: Georgia, 'Times New Roman', serif;
 
-  --fs-display: 26px;
-  --fs-section: 13px;
+  --fs-display: 24px;
+  --fs-section: 12px;
   --fs-body: 12.5px;
   --fs-micro: 10.5px;
-  --tracking-caps: 0.14em;
+  --tracking-caps: 0.12em;
 
-  /* Editorial-paper ink: warm near-black through to a soft tan for muted labels. */
-  --ink: #241d12;
-  --ink-2: #6b5d44;
-  --ink-3: #b3a685;
-  --paper: #fffdf8;
-  --desk: #ece4d4;
-  --line: #e3dccb;
-  --line-frame: #5b4a2e;
-  --line-quarter: #f0ead9;
+  /* Swiss Minimalist palette: pure white paper, cool neutral studio desk, crisp black ink */
+  --ink: #111111;
+  --ink-2: #52525b;
+  --ink-3: #a1a1aa;
+  --paper: #ffffff;
+  --surface-subtle: #fafafa;
+  --desk: #f4f4f5;
+  --line: #e4e4e7;
+  --line-frame: #18181b;
+  --line-quarter: #f0f0f3;
 
-  --accent: #5b4a2e;
+  --accent: #18181b;
   --accent-contrast: #ffffff;
-  --radius: 6px;
-  --shadow-sheet: 0 2px 14px rgba(80,60,20,.13);
+  --radius: 4px;
+  --shadow-sheet: 0 1px 4px rgba(0, 0, 0, 0.07), 0 8px 24px rgba(0, 0, 0, 0.04);
 }

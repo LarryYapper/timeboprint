@@ -1,71 +1,209 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CreateBlockDialog } from './CreateBlockDialog';
-import { usePlanner } from '../store/usePlanner';
+import { usePlanner, resetStoreTimersForTest } from '../store/usePlanner';
+import { api } from '../api/client';
+import { DEFAULT_SETTINGS } from '../constants';
 
 beforeEach(() => {
   localStorage.clear();
-  usePlanner.getState().openDate('2026-06-03');
-  usePlanner.setState({ creatorPrefill: null });
+  resetStoreTimersForTest();
+  vi.restoreAllMocks();
+  vi.spyOn(api, 'saveDay').mockImplementation(async (d) => d);
+  usePlanner.setState({
+    doc: {
+      date: '2026-06-03',
+      startHour: 6,
+      endHour: 23,
+      title: 'Timeboxing',
+      quote: 'q',
+      blocks: [],
+      hiddenTodoistIds: [],
+      hiddenCalendarEventIds: [],
+    },
+    settings: { ...DEFAULT_SETTINGS, language: 'en' },
+    secretsStatus: {
+      hasTodoistToken: true,
+      todoistUserIdDetected: 'u1',
+      hasGoogleCredentials: false,
+      googleClientId: '',
+      googleConnected: false,
+      googleRedirectUri: 'http://localhost:5173/api/auth/google/callback',
+    },
+    todoistProjects: [
+      { id: 'p-inbox', name: 'Inbox', color: '#808080', isInboxProject: true },
+      { id: 'p-work', name: 'Work', color: '#4073ff' },
+    ],
+    creator: null,
+    creatorPreview: null,
+  });
 });
 
-describe('CreateBlockDialog', () => {
-  it('renders nothing while the creator is closed', () => {
+describe('CreateBlockDialog (Quick Add NL bar)', () => {
+  it('renders nothing while closed', () => {
     const { container } = render(<CreateBlockDialog />);
-    expect(container.querySelector('.dialog')).toBeNull();
+    expect(container.querySelector('.quick-add')).toBeNull();
   });
 
-  it('prefills the time and drops the caret AFTER it so typing appends', () => {
-    usePlanner.getState().openCreator(15 * 60); // 15:00 → prefill "1500 "
-    render(<CreateBlockDialog />);
-    const input = screen.getByLabelText('New block') as HTMLInputElement;
-    expect(input.value).toBe('1500 ');
-    // The whole point of the fix: nothing is selected, caret sits at the end.
-    expect(input.selectionStart).toBe(input.value.length);
-    expect(input.selectionEnd).toBe(input.value.length);
-  });
-
-  it('appends the typed label to the prefilled time and creates the block', async () => {
+  it('defaults Add to Todoist to checked when connected, and allows unchecking for timeboxing-only blocks', async () => {
+    const createSpy = vi.spyOn(api, 'createTodoistTask').mockResolvedValue({
+      task: {
+        id: 'td-default',
+        content: 'Deep work',
+        projectId: 'p-inbox',
+        projectName: 'Inbox',
+        projectColor: '#808080',
+        priority: 4,
+        dueDate: '2026-06-03',
+        dueTimeMin: 15 * 60,
+        hasTime: true,
+        durationMin: 45,
+        isRecurring: false,
+        assigneeId: null,
+      },
+    });
     usePlanner.getState().openCreator(15 * 60);
     render(<CreateBlockDialog />);
-    const input = screen.getByLabelText('New block') as HTMLInputElement;
-    await userEvent.type(input, 'Focus 30');
-    expect(input.value).toBe('1500 Focus 30'); // appended, not overwritten
-    await userEvent.click(screen.getByText('Add'));
+
+    const checkbox = screen.getByLabelText('Add to Todoist') as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    // Unchecking creates a timeboxing-only block without calling Todoist
+    await userEvent.click(checkbox);
+    expect(checkbox.checked).toBe(false);
+
+    const input = screen.getByLabelText('Quick add command') as HTMLInputElement;
+    await userEvent.type(input, 'Deep work 45m');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     const added = usePlanner.getState().doc!.blocks.at(-1)!;
+    expect(added.source).toBe('manual');
+    expect(added.label).toBe('Deep work');
     expect(added.startMin).toBe(15 * 60);
-    expect(added.label).toBe('Focus');
-    expect(added.endMin - added.startMin).toBe(30);
-    expect(usePlanner.getState().creatorPrefill).toBeNull(); // popup closed
+    expect(added.endMin).toBe(15 * 60 + 45);
+    expect(createSpy).not.toHaveBeenCalled();
+
+    // Re-opening defaults Add to Todoist back to checked and creates the Todoist task
+    act(() => {
+      usePlanner.getState().openCreator(16 * 60);
+    });
+    const checkbox2 = (await screen.findByLabelText('Add to Todoist')) as HTMLInputElement;
+    expect(checkbox2.checked).toBe(true);
+    const input2 = screen.getByLabelText('Quick add command') as HTMLInputElement;
+    await userEvent.type(input2, 'Deep work 45m');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({
+      content: 'Deep work',
+      durationMin: 45,
+    }));
   });
 
-  it('submits on Enter', async () => {
-    usePlanner.getState().openCreator(9 * 60);
+  it('auto-enables Add to Todoist when #Project is typed and sends project + priority', async () => {
+    const createSpy = vi.spyOn(api, 'createTodoistTask').mockResolvedValue({
+      task: {
+        id: 'td-123',
+        content: 'Buy milk',
+        projectId: 'p-work',
+        projectName: 'Work',
+        projectColor: '#4073ff',
+        priority: 1,
+        dueDate: '2026-06-03',
+        dueTimeMin: 15 * 60,
+        hasTime: true,
+        durationMin: 30,
+        isRecurring: false,
+        assigneeId: null,
+      },
+    });
+
+    usePlanner.getState().openCreator(15 * 60);
     render(<CreateBlockDialog />);
-    const input = screen.getByLabelText('New block') as HTMLInputElement;
-    await userEvent.type(input, 'Gym{Enter}');
-    const added = usePlanner.getState().doc!.blocks.at(-1)!;
-    expect(added.startMin).toBe(9 * 60);
-    expect(added.label).toBe('Gym');
+
+    const input = screen.getByLabelText('Quick add command') as HTMLInputElement;
+    await userEvent.type(input, 'Buy milk #Work p1');
+
+    // Escape closes autocomplete if open, or we can click Add directly
+    expect((screen.getByLabelText('Add to Todoist') as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({
+      content: 'Buy milk',
+      projectId: 'p-work',
+      priority: 1,
+      durationMin: 30,
+    }));
   });
 
-  it('cancels on Escape without creating a block', async () => {
-    usePlanner.getState().openCreator(9 * 60);
+  it('supports Shift+Enter batch entry advancing start time to the end of the created block', async () => {
+    vi.spyOn(api, 'createTodoistTask').mockResolvedValue({
+      task: {
+        id: 'td-batch',
+        content: 'Block A',
+        projectId: 'p-inbox',
+        projectName: 'Inbox',
+        projectColor: '#808080',
+        priority: 4,
+        dueDate: '2026-06-03',
+        dueTimeMin: 9 * 60,
+        hasTime: true,
+        durationMin: 45,
+        isRecurring: false,
+        assigneeId: null,
+      },
+    });
+    usePlanner.getState().openCreator({ startMin: 9 * 60, durationMin: 30 });
     render(<CreateBlockDialog />);
-    const before = usePlanner.getState().doc!.blocks.length;
-    const input = screen.getByLabelText('New block') as HTMLInputElement;
-    await userEvent.type(input, 'Nope{Escape}');
-    expect(usePlanner.getState().creatorPrefill).toBeNull();
-    expect(usePlanner.getState().doc!.blocks.length).toBe(before);
+
+    const input = screen.getByLabelText('Quick add command') as HTMLInputElement;
+    await userEvent.type(input, 'Block A 45m{Shift>}{Enter}{/Shift}');
+
+    expect(usePlanner.getState().doc!.blocks).toHaveLength(1);
+    expect(usePlanner.getState().creator).toMatchObject({
+      startMin: 9 * 60 + 45,
+      durationMin: 30,
+    });
+    expect((screen.getByLabelText('Quick add command') as HTMLInputElement).value).toBe('');
   });
 
-  it('cancels when the backdrop is clicked', () => {
+  it('auto-checks Add to Todoist when priority p1-p4 is typed without #project', async () => {
+    const createSpy = vi.spyOn(api, 'createTodoistTask').mockResolvedValue({
+      task: {
+        id: 't-p3',
+        content: 'Poslat Novému prezentaci',
+        projectId: 'p-inbox',
+        projectName: 'Inbox',
+        projectColor: '#808080',
+        priority: 3,
+        dueDate: '2026-06-03',
+        dueTimeMin: 19 * 60 + 30,
+        hasTime: true,
+        durationMin: 15,
+        isRecurring: false,
+        assigneeId: null,
+      },
+    });
+
+    usePlanner.getState().openCreator({ startMin: 19 * 60 + 30, durationMin: 15 });
+    render(<CreateBlockDialog />);
+
+    const input = screen.getByLabelText('Quick add command') as HTMLInputElement;
+    await userEvent.type(input, 'Poslat Novému prezentaci p3');
+
+    expect((screen.getByLabelText('Add to Todoist') as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({
+      content: 'Poslat Novému prezentaci',
+      priority: 3,
+      durationMin: 15,
+    }));
+  });
+
+  it('cancels on backdrop click', () => {
     usePlanner.getState().openCreator(9 * 60);
     const { container } = render(<CreateBlockDialog />);
-    const backdrop = container.querySelector('.dialog') as HTMLElement;
-    fireEvent.mouseDown(backdrop); // target === currentTarget → dismiss
-    expect(usePlanner.getState().creatorPrefill).toBeNull();
+    fireEvent.mouseDown(container.querySelector('.quick-add-backdrop')!);
+    expect(usePlanner.getState().creator).toBeNull();
   });
 });

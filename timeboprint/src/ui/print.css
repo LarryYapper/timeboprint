@@ -1,50 +1,269 @@
 @media print {
   @page { size: A4 portrait; margin: 0; }
   body { margin: 0; background: #fff; }
-  .no-print, .toolbar { display: none !important; }
+  .no-print, .toolbar, .toolbar__banner { display: none !important; }
 
   .stage { display: block !important; padding: 0 !important; min-height: auto !important; }
   html, body { height: auto; }
 
   .page {
-    width: 210mm;
-    height: 297mm;
+    --row-h: var(--print-row-h) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    min-height: 297mm !important;
+    padding: 8mm 7mm !important;
     margin: 0;
     box-shadow: none;
     overflow: hidden;
   }
 
-  /* Print block segments as a coloured frame (the label overlay stays borderless). */
-  .blocks > .block {
-    background: transparent !important;
-    border: 4px solid var(--print-color) !important;
-    outline: none !important;
+  .page__masthead,
+  .page__header,
+  .page__birthdays,
+  .page__allday,
+  .page__quote,
+  .colhead,
+  .legend {
+    flex: 0 0 auto;
+  }
+
+  .page__masthead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6mm;
+    padding-bottom: 2.5mm;
+    margin-bottom: 2.5mm;
+    border-bottom: 1pt solid #18181b;
+  }
+  .page__header { align-items: center; gap: 2mm 3mm; }
+  .page__allday { margin-top: 0; }
+  .page__bday-row { flex-wrap: nowrap; }
+  .page__title { font-size: 20px; letter-spacing: -0.03em; }
+  .page__date-num { font-size: 18pt; font-weight: 700; letter-spacing: -0.03em; color: #111111; }
+  .page__date-wd { font-size: 9pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #52525b; }
+  .version__badge, .version__badge--changed { font-size: 7.5pt; color: #52525b; border: 0.6pt solid #a1a1aa; padding: 1pt 3pt; background: none; }
+  .version__dot { display: none; }
+  .page__quote { font-size: 9px; color: #52525b; margin: 2px 0 0; }
+  .colhead { font-size: 9.5px; color: #52525b; }
+
+  .tv-shelf, .book-shelf, .movie-shelf { gap: 3mm; }
+  .masthead-divider { min-height: 27mm; background: #d4d4d8 !important; }
+  .tv-card, .book-card, .movie-card { width: 19mm; gap: 1mm; }
+  .tv-card__poster-wrap,
+  .book-card__cover-wrap,
+  .movie-card__poster-wrap {
+    width: 18mm;
+    height: 27mm;
+    border: 0.6pt solid #18181b !important;
+    border-radius: 1.2mm;
+    box-shadow: none !important;
+    overflow: hidden;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  /* Drop the internal border where a block's own rows merge, so a multi-hour block
-     prints as one outline rather than stacked boxes. */
-  .blocks > .block--mtop { border-top: none !important; }
-  .blocks > .block--mbot { border-bottom: none !important; }
+  .tv-card__poster,
+  .book-card__cover,
+  .book-card__spine,
+  .movie-card__poster {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .tv-card__caption, .book-card__caption { width: 19mm; text-align: center; }
+  .tv-card__title, .book-card__title { font-size: 6.5pt; font-weight: 600; line-height: 1.1; color: #111111 !important; -webkit-line-clamp: 2; }
+  .tv-card__ep {
+    font-size: 6pt;
+    font-weight: 700;
+    color: #111111 !important;
+    background: #f4f4f5 !important;
+    border: 0.5pt solid #a1a1aa !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .tv-card--airing .tv-card__poster-wrap {
+    border-color: #d23830 !important;
+  }
+  .tv-card--airing .tv-card__ep {
+    background: #d23830 !important;
+    border-color: #d23830 !important;
+    color: #ffffff !important;
+  }
+  .tv-empty-btn, .tv-card__sched, .page__tv-corner--empty, .masthead-add-strip { display: none !important; }
 
-  /* Labels print in near-black instead of the block's colour: the pale palette
-     stops (sand, peach, sage) read fine as a frame but wash out as text on white,
-     and that contrast is the first thing lost at a distance. */
-  .blocks .block__label,
-  .blocks .block__ref {
-    color: var(--ink) !important;
+  .page__birthdays {
+    margin-top: 4px;
+    padding: 3px 0 2px;
+    gap: 2px;
+  }
+  .page__bday-badge {
+    background: #18181b !important;
+    color: #ffffff !important;
+    font-size: 8pt;
+    padding: 1px 5px;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .page__bday-names { font-size: 9.5pt; color: #111111 !important; }
+  .page__bday-label { font-size: 7pt; color: #71717a !important; }
+  .page__bday-label--week {
+    border: 0.75pt solid #18181b !important;
+    background: #f4f4f5 !important;
+    color: #18181b !important;
+    font-size: 7.5pt;
+    padding: 0.5px 4px;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .page__bday-label--tomorrow {
+    border-color: #dc2626 !important;
+    background: #dc2626 !important;
+    color: #ffffff !important;
+  }
+  .page__bday-row--week .page__bday-list { font-size: 8.5pt; font-weight: 600; color: #111111 !important; }
+  .page__bday-row--month .page__bday-label,
+  .page__bday-row--month .page__bday-list { font-size: 7.5pt; font-weight: 400; color: #71717a !important; }
+
+  .legend {
+    display: block !important;
+    margin-top: 6px;
+    padding-top: 4px;
+    border-top: 0.75pt solid #d4d4d8;
+  }
+  .legend__title { font-size: 7.5pt; color: #52525b; margin-bottom: 3px; }
+  .legend__label { font-size: 8.5pt; color: #18181b; }
+
+  /* Full-height Swiss grid expanding to eliminate wasted bottom margin */
+  .grid {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: none;
+    border-top: 1.25pt solid #18181b;
+    border-bottom: 1.25pt solid #18181b;
+  }
+  .grid__row {
+    flex: 1 1 0;
+    height: auto !important;
+    min-height: 0;
+    border-bottom: 0.5pt solid #d4d4d8;
+  }
+  .grid__hour {
+    font-size: 15pt;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #18181b;
+    border-right: 1pt solid #18181b;
+  }
+  .grid__cells .col { border-right: 0.5pt dashed #e4e4e7; }
+  /* Half-quarter guides stay screen-only to keep the printed grid quiet. */
+  .grid__cells .col--half { display: none; }
+
+  .blocks {
+    --row-h: calc(100% / var(--hour-count, 18)) !important;
   }
 
-  .blocks .block__label { font-size: 14px; font-weight: 700; }
-  .blocks .block__ref { font-size: 11.5px; }
+  .blocks--has-selection .block,
+  .blocks--has-selection .block__label-box { opacity: 1 !important; }
 
-  /* Hour numerals are the sheet's wayfinding at a glance. */
-  .grid__hour { font-size: 22px; }
+  /* Diagonal-striped print blocks with clean borders + white knockout around labels */
+  .blocks > .block {
+    background-color: transparent !important;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent 0 5px,
+      color-mix(in srgb, var(--print-color) 28%, transparent) 5px 6.5px
+    ) !important;
+    border: 0.9pt solid var(--print-color) !important;
+    border-left: 2.5pt solid var(--print-color) !important;
+    outline: none !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
 
-  .block__actions, .block__handle { display: none !important; }
+  /* Read-only Google Calendar anchors print with subtle diagonal hatch + crisp left bar */
+  .blocks > .block--calendar {
+    background-color: transparent !important;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent 0 5.5px,
+      color-mix(in srgb, var(--cal-color, #18181b) 18%, transparent) 5.5px 6.8px
+    ) !important;
+    border: 0.75pt solid #a1a1aa !important;
+    border-left: 2.5pt solid var(--cal-color, #18181b) !important;
+  }
+
+  .blocks > .block--mtop { border-top: none !important; }
+  .blocks > .block--mbot { border-bottom: none !important; }
+  .blocks > .block--mleft { border-left: none !important; }
+  .blocks > .block--mleft-thin { border-left-width: 0.9pt !important; }
+  .blocks > .block--mright { border-right: none !important; }
+
+  .blocks .block__label,
+  .blocks .block__meta {
+    color: #111111 !important;
+  }
+
+  .blocks .block__label {
+    background: #ffffff !important;
+    font-size: 10.5pt;
+    font-weight: 700;
+    line-height: 1.12;
+    letter-spacing: -0.01em;
+    -webkit-line-clamp: 2;
+    padding: 1px 6px;
+    border-radius: 2px;
+    box-shadow: 0 0 0 2px #ffffff;
+  }
+  .blocks .block__cover {
+    width: 3.8mm;
+    height: 5.5mm;
+    border: 0.4pt solid #18181b !important;
+    border-radius: 0.5mm;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .blocks .block__label--cont {
+    font-size: 9.5pt !important;
+    font-weight: 500 !important;
+    color: #52525b !important;
+    opacity: 1 !important;
+  }
+  .blocks .block__ref {
+    font-size: 9pt;
+    font-weight: 700;
+    color: #3f3f46 !important;
+    margin-right: 4px;
+  }
+  .blocks .task-link {
+    text-decoration: none !important;
+    color: inherit !important;
+  }
+
+  /* Half-quarter (7.5 min) blocks on paper: small two-line label, tiny ref number. */
+  .blocks .block__label-box--narrow .block__label {
+    font-size: 7.5pt;
+    line-height: 1.08;
+    -webkit-line-clamp: 2;
+    padding: 0.5px 2px;
+    box-shadow: 0 0 0 1px #ffffff;
+  }
+  .blocks .block__label-box--narrow .block__ref {
+    font-size: 5.5pt;
+    margin-right: 1.5px;
+  }
+
+  .block-bar, .block__handle, .block__cal-tag, .now-slider, .block__meta, .wellbeing-span, .block--wellbeing-fix { display: none !important; }
 }
 
 @media screen {
   body { background: var(--desk); }
-  .page { box-shadow: var(--shadow-sheet); }
+  .page {
+    box-shadow: var(--shadow-sheet);
+    border: 1px solid var(--line);
+  }
 }

@@ -1,0 +1,279 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace TimeboPrint.Desktop;
+
+public sealed class MainForm : Form
+{
+    private readonly WebView2 _webView;
+    private readonly Label _statusLabel;
+    private Process? _serverProcess;
+    private int _serverPort = 5173;
+    private bool _exiting;
+
+    public MainForm()
+    {
+        Text = "TimeboPrint";
+        Width = 1280;
+        Height = 840;
+        MinimumSize = new Size(960, 600);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(244, 244, 245);
+
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "timeboprint.ico");
+        if (File.Exists(iconPath))
+        {
+            Icon = new Icon(iconPath);
+        }
+
+        _statusLabel = new Label
+        {
+            Text = "Starting TimeboPrint…",
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Font = new Font("Segoe UI", 11f, FontStyle.Regular),
+            ForeColor = Color.FromArgb(24, 24, 27),
+            BackColor = Color.FromArgb(244, 244, 245),
+        };
+
+        _webView = new WebView2
+        {
+            Dock = DockStyle.Fill,
+            Visible = false,
+            DefaultBackgroundColor = Color.FromArgb(244, 244, 245),
+        };
+
+        Controls.Add(_webView);
+        Controls.Add(_statusLabel);
+
+        Shown += async (_, _) => await InitializeAsync();
+        FormClosing += (_, _) => StopServer();
+    }
+
+    private async Task InitializeAsync()
+    {
+        try
+        {
+            var baseUrl = await EnsureServerAsync();
+            var userDataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "TimeboPrint",
+                "WebView2");
+            Directory.CreateDirectory(userDataDir);
+
+            var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+            await _webView.EnsureCoreWebView2Async(env);
+
+            _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+            _webView.CoreWebView2.Settings.AreDevToolsEnabled = true;
+            _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+
+            _webView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
+            _webView.CoreWebView2.NavigationStarting += OnNavigationStarting;
+
+            _webView.Source = new Uri(baseUrl);
+            _webView.Visible = true;
+            _statusLabel.Visible = false;
+        }
+        catch (Exception ex)
+        {
+            _statusLabel.Text = $"Could not start TimeboPrint:\n{ex.Message}";
+        }
+    }
+
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        if (ShouldOpenExternally(e.Uri))
+        {
+            e.Handled = true;
+            OpenExternal(e.Uri);
+        }
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (ShouldOpenExternally(e.Uri))
+        {
+            e.Cancel = true;
+            OpenExternal(e.Uri);
+        }
+    }
+
+    private bool ShouldOpenExternally(string? rawUri)
+    {
+        if (string.IsNullOrWhiteSpace(rawUri)) return false;
+        if (!Uri.TryCreate(rawUri, UriKind.Absolute, out var uri)) return false;
+
+        // Allow local companion server & Google OAuth flow inside WebView2
+        if (uri.Scheme is "http" or "https")
+        {
+            if (uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (uri.Host.EndsWith("accounts.google.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith("google.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return true;
+        }
+
+        // Custom protocol handlers such as todoist://
+        return uri.Scheme is not ("about" or "blob" or "data");
+    }
+
+    private static void OpenExternal(string uri)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+        }
+        catch
+        {
+            // Ignore shell launch errors for unregistered custom schemes
+        }
+    }
+
+    private async Task<string> EnsureServerAsync()
+    {
+        // Reuse an already-running TimeboPrint server on 5173 if healthy
+        if (await IsHealthyAsync("http://localhost:5173/api/health"))
+        {
+            _serverPort = 5173;
+            return "http://localhost:5173";
+        }
+
+        _serverPort = IsPortAvailable(5173) ? 5173 : GetFreeTcpPort();
+        var baseDir = AppContext.BaseDirectory;
+        var bundledNode = Path.Combine(baseDir, "runtime", "node.exe");
+        var nodeExe = File.Exists(bundledNode) ? bundledNode : "node";
+
+        var appDir = Path.Combine(baseDir, "app");
+        if (!Directory.Exists(appDir))
+        {
+            // Dev fallback when launched directly from bin/
+            var devCandidate = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "..", "timeboprint"));
+            if (Directory.Exists(devCandidate))
+            {
+                appDir = devCandidate;
+            }
+        }
+
+        var serverEntry = Path.Combine(appDir, "server", "index.ts");
+        if (!File.Exists(serverEntry))
+        {
+            throw new FileNotFoundException($"TimeboPrint server entry not found at {serverEntry}");
+        }
+
+        var dataDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "TimeboPrint",
+            "data");
+        Directory.CreateDirectory(dataDir);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = nodeExe,
+            Arguments = $"\"{serverEntry}\"",
+            WorkingDirectory = appDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        psi.Environment["PORT"] = _serverPort.ToString();
+        psi.Environment["HOST"] = "localhost";
+        psi.Environment["TIMEBOPRINT_DATA_DIR"] = dataDir;
+
+        _serverProcess = Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start TimeboPrint local server process.");
+
+        var baseUrl = $"http://localhost:{_serverPort}";
+        var healthUrl = $"{baseUrl}/api/health";
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+
+        while (DateTime.UtcNow < deadline)
+        {
+            if (_serverProcess.HasExited)
+            {
+                var err = await _serverProcess.StandardError.ReadToEndAsync();
+                throw new InvalidOperationException(
+                    $"Server exited early (code {_serverProcess.ExitCode}): {err}");
+            }
+            if (await IsHealthyAsync(healthUrl))
+            {
+                return baseUrl;
+            }
+            await Task.Delay(150);
+        }
+
+        throw new TimeoutException("Timed out waiting for TimeboPrint local server to become ready.");
+    }
+
+    private static async Task<bool> IsHealthyAsync(string url)
+    {
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromMilliseconds(500) };
+            using var res = await client.GetAsync(url);
+            return res.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsPortAvailable(int port)
+    {
+        try
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, port);
+            listener.Start();
+            listener.Stop();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static int GetFreeTcpPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private void StopServer()
+    {
+        if (_exiting) return;
+        _exiting = true;
+        try
+        {
+            if (_serverProcess is { HasExited: false })
+            {
+                _serverProcess.Kill(entireProcessTree: true);
+                _serverProcess.WaitForExit(3000);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup
+        }
+        finally
+        {
+            _serverProcess?.Dispose();
+            _serverProcess = null;
+        }
+    }
+}

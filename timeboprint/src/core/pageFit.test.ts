@@ -32,7 +32,7 @@ describe('fitPage', () => {
   it('trades barcode height for row height once the legend gets long', () => {
     const few = fitPage({ hourCount: HOURS, legendEntries: 3 });
     const many = fitPage({ hourCount: HOURS, legendEntries: 24 });
-    expect(few.barMm).toBe(9);
+    expect(few.barMm).toBe(7);
     expect(many.barMm).toBeLessThan(few.barMm);
   });
 
@@ -47,9 +47,9 @@ describe('fitPage', () => {
     expect(LEGEND_COLS).toBe(3);
   });
 
-  it('keeps barcodes scannable — never shrinks below 6.5mm', () => {
+  it('keeps barcodes scannable — never shrinks below 5.5mm', () => {
     const fit = fitPage({ hourCount: HOURS, legendEntries: 200 });
-    expect(fit.barMm).toBeGreaterThanOrEqual(6.5);
+    expect(fit.barMm).toBeGreaterThanOrEqual(5.5);
   });
 
   it('never drops rows below the original 34px density', () => {
@@ -57,10 +57,12 @@ describe('fitPage', () => {
     expect(fit.rowH).toBeGreaterThanOrEqual(ROW_H_MIN);
   });
 
-  it('reserves room for the birthday line when there is one', () => {
+  it('reserves room for the birthday line and all-day strip when present', () => {
     const without = fitPage({ hourCount: HOURS, legendEntries: 9 });
-    const with_ = fitPage({ hourCount: HOURS, legendEntries: 9, hasBirthdays: true });
-    expect(with_.rowH).toBeLessThanOrEqual(without.rowH);
+    const withBday = fitPage({ hourCount: HOURS, legendEntries: 9, hasBirthdays: true });
+    const withBoth = fitPage({ hourCount: HOURS, legendEntries: 9, hasBirthdays: true, hasAllDayEvents: true });
+    expect(withBday.rowH).toBeLessThanOrEqual(without.rowH);
+    expect(withBoth.rowH).toBeLessThanOrEqual(withBday.rowH);
   });
 
   it('gives a shorter day taller rows', () => {

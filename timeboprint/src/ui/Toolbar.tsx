@@ -1,44 +1,67 @@
-import { useCallback, useEffect } from 'react';
-import { usePlanner } from '../store/usePlanner';
-import { useIgorSync } from './useIgorSync';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { addDaysISO } from '../../shared/date.ts';
+import { analyzeWellbeing, resolveWellbeingSettings } from '../core/wellbeing';
+import { useT } from '../i18n';
+import { todayISO, usePlanner } from '../store/usePlanner';
+import { PrePrintCheckDialog } from './PrePrintCheckDialog';
+import { WakeUpPopover } from './WakeUpPopover';
+import {
+  BookIcon,
+  CalendarSyncIcon,
+  FilmIcon,
+  PrinterIcon,
+  SettingsIcon,
+  TodoistIcon,
+  TvIcon,
+} from './TaskIcons';
+import { WellbeingMonitor } from './WellbeingMonitor';
 
-function addDays(date: string, delta: number): string {
-  // Work in local date components to avoid UTC round-trip shifting the day
-  // in timezones ahead of UTC (e.g. CEST).
-  const [y, m, d] = date.split('-').map(Number);
-  const dt = new Date(y, m - 1, d + delta);
-  const yy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getDate()).padStart(2, '0');
-  return `${yy}-${mm}-${dd}`;
-}
-
-export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
+export function Toolbar({
+  onOpenSettings,
+  onOpenBooks,
+  onOpenTvShows,
+  onOpenMovies,
+}: {
+  onOpenSettings?: () => void;
+  onOpenBooks?: () => void;
+  onOpenTvShows?: () => void;
+  onOpenMovies?: () => void;
+}) {
+  const { t } = useT();
   const doc = usePlanner((s) => s.doc);
+  const settings = usePlanner((s) => s.settings);
   const openDate = usePlanner((s) => s.openDate);
-  const remove = usePlanner((s) => s.remove);
-  const selectedId = usePlanner((s) => s.selectedId);
-  const importing = usePlanner((s) => s.importing);
-  const importError = usePlanner((s) => s.importError);
-  const dismissImportError = usePlanner((s) => s.dismissImportError);
-  const todoistToken = usePlanner((s) => s.settings.todoistToken);
-  const refreshImport = usePlanner((s) => s.refreshImport);
-  const importHorizon = usePlanner((s) => s.importHorizon);
-  const setImportHorizon = usePlanner((s) => s.setImportHorizon);
-  const googleClientId = usePlanner((s) => s.settings.googleClientId);
-  const loadBirthdays = usePlanner((s) => s.loadBirthdays);
-  const igor = useIgorSync();
+  const secretsStatus = usePlanner((s) => s.secretsStatus);
+  const calendarSyncing = usePlanner((s) => s.calendarSyncing);
+  const todoistSyncing = usePlanner((s) => s.todoistSyncing);
+  const syncCalendar = usePlanner((s) => s.syncCalendar);
+  const syncTodoist = usePlanner((s) => s.syncTodoist);
+  const taskSyncStatus = usePlanner((s) => s.taskSyncStatus);
+  const retryTaskSync = usePlanner((s) => s.retryTaskSync);
+  const bannerError = usePlanner((s) => s.bannerError);
+  const dismissBannerError = usePlanner((s) => s.dismissBannerError);
+  const warnings = usePlanner((s) => s.warnings);
+  const dismissWarnings = usePlanner((s) => s.dismissWarnings);
+  const [prePrintOpen, setPrePrintOpen] = useState(false);
 
-  // Open the shared block-creator popup (see CreateBlockDialog). No prefill here, so
-  // it defaults to the start of the day; clicking an empty grid cell opens the same
-  // popup prefilled with the clicked time.
+  const wellbeingCfg = useMemo(
+    () => resolveWellbeingSettings(settings.wellbeing),
+    [settings.wellbeing],
+  );
+  const wellbeingReport = useMemo(
+    () =>
+      doc
+        ? analyzeWellbeing(doc, settings.wellbeing)
+        : { enabled: wellbeingCfg.enabled, awakeStartMin: 0, awakeEndMin: 0, issues: [] },
+    [doc, settings.wellbeing, wellbeingCfg.enabled],
+  );
+
   const openCreator = useCallback(() => usePlanner.getState().openCreator(), []);
 
-  // "Q" anywhere (outside a text field) opens the creator, mirroring the button.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.key === 'q' || e.key === 'Q') && !e.metaKey && !e.ctrlKey && !e.altKey
-          && !(e.target as HTMLElement)?.matches?.('input,textarea')) {
+          && !(e.target as HTMLElement)?.matches?.('input,textarea,select')) {
         e.preventDefault();
         openCreator();
       }
@@ -49,59 +72,207 @@ export function Toolbar({ onOpenSettings }: { onOpenSettings?: () => void }) {
 
   if (!doc) return null;
 
+  const today = todayISO();
+  const tomorrow = addDaysISO(today, 1);
+
+  const syncingTaskIds = Object.entries(taskSyncStatus)
+    .filter(([, st]) => st === 'syncing')
+    .map(([id]) => id);
+  const failedTaskIds = Object.entries(taskSyncStatus)
+    .filter(([, st]) => st === 'error')
+    .map(([id]) => id);
+
   return (
     <>
       <div className="toolbar no-print">
-        <button className="btn btn--icon" aria-label="Previous day" onClick={() => openDate(addDays(doc.date, -1))}>◀</button>
-        <input className="input" type="date" value={doc.date} onChange={(e) => openDate(e.target.value)} />
-        <button className="btn btn--icon" aria-label="Next day" onClick={() => openDate(addDays(doc.date, 1))}>▶</button>
-        <button className="btn" title="Add a block (shortcut: Q)" onClick={openCreator}>Add block</button>
-        <button className="btn" disabled={!selectedId} onClick={() => selectedId && remove(selectedId)}>Delete</button>
-        <span className="toolbar__spacer" />
-        {todoistToken && (
-          <div className="seg" role="group" aria-label="Import scope">
-            <button
-              className={`seg__btn${importHorizon === 'today' ? ' is-on' : ''}`}
-              aria-pressed={importHorizon === 'today'}
-              title="Today + overdue"
-              onClick={() => setImportHorizon('today')}
-            >
-              Today
-            </button>
-            <button
-              className={`seg__btn${importHorizon === 'tomorrow' ? ' is-on' : ''}`}
-              aria-pressed={importHorizon === 'tomorrow'}
-              title="Tomorrow + today + overdue"
-              onClick={() => setImportHorizon('tomorrow')}
-            >
-              Tomorrow
-            </button>
+        <div className="toolbar__paper">
+          <div className="toolbar__group">
+            <div className="seg" role="group" aria-label={t.quickDaySwitch}>
+              <button
+                className={`seg__btn${doc.date === today ? ' is-on' : ''}`}
+                aria-pressed={doc.date === today}
+                onClick={() => void openDate(today)}
+              >
+                {t.today}
+              </button>
+              <button
+                className={`seg__btn${doc.date === tomorrow ? ' is-on' : ''}`}
+                aria-pressed={doc.date === tomorrow}
+                onClick={() => void openDate(tomorrow)}
+              >
+                {t.tomorrow}
+              </button>
+            </div>
+            {doc.date === today && <WakeUpPopover />}
           </div>
-        )}
-        {todoistToken && (
-          <button className="btn" onClick={refreshImport} disabled={importing}>↻ Todoist</button>
-        )}
-        {importing && <span className="toolbar__status">Importing…</span>}
-        {igor.status !== 'idle' && (
-          <span
-            className={`toolbar__status igor igor--${igor.status}`}
-            title={igor.lastPushAt
-              ? `Plan sent to IGOR at ${new Date(igor.lastPushAt).toLocaleTimeString()}`
-              : 'IGOR has not received today’s plan yet'}
+          {(onOpenBooks || onOpenTvShows || onOpenMovies) && (
+            <div className="seg" role="group" aria-label={t.toolbarMediaGroupAria}>
+              {onOpenBooks && (
+                <button
+                  type="button"
+                  className="seg__btn toolbar-icon-seg"
+                  aria-label={t.toolbarBooksBtn}
+                  title={t.bookManageTitle}
+                  onClick={onOpenBooks}
+                >
+                  <BookIcon />
+                </button>
+              )}
+              {onOpenTvShows && (
+                <button
+                  type="button"
+                  className="seg__btn toolbar-icon-seg"
+                  aria-label={t.toolbarTvBtn}
+                  title={t.tvManageTitle}
+                  onClick={onOpenTvShows}
+                >
+                  <TvIcon />
+                </button>
+              )}
+              {onOpenMovies && (
+                <button
+                  type="button"
+                  className="seg__btn toolbar-icon-seg"
+                  aria-label={t.toolbarMoviesBtn}
+                  title={t.movieManageTitle}
+                  onClick={onOpenMovies}
+                >
+                  <FilmIcon />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="toolbar__side">
+          <WellbeingMonitor report={wellbeingReport} onOpenSettings={onOpenSettings} />
+
+          {secretsStatus.googleConnected ? (
+            <button
+              type="button"
+              className={`btn toolbar-icon-btn${calendarSyncing ? ' is-syncing' : ''}`}
+              aria-label={calendarSyncing ? t.calSyncing : t.refreshGcal}
+              title={calendarSyncing ? t.calSyncing : t.refreshGcal}
+              disabled={calendarSyncing}
+              onClick={() => void syncCalendar()}
+            >
+              <CalendarSyncIcon />
+              <span className={`toolbar-icon-btn__dot dot ${calendarSyncing ? 'dot--sync' : 'dot--ok'}`} />
+            </button>
+          ) : (
+            onOpenSettings && (
+              <button
+                type="button"
+                className="btn toolbar-icon-btn"
+                aria-label={t.connectGcal}
+                title={t.connectGcal}
+                onClick={onOpenSettings}
+              >
+                <CalendarSyncIcon />
+                <span className="toolbar-icon-btn__dot dot dot--idle" />
+              </button>
+            )
+          )}
+
+          {secretsStatus.hasTodoistToken && (
+            <>
+              <button
+                type="button"
+                className={`btn toolbar-icon-btn${todoistSyncing || syncingTaskIds.length > 0 ? ' is-syncing' : ''}`}
+                aria-label={
+                  todoistSyncing
+                    ? t.todoistSyncing
+                    : syncingTaskIds.length > 0
+                      ? `${t.syncingEllipsis} (${syncingTaskIds.length})`
+                      : t.refreshTodoist
+                }
+                title={
+                  todoistSyncing
+                    ? t.todoistSyncing
+                    : syncingTaskIds.length > 0
+                      ? `${t.syncingEllipsis} (${syncingTaskIds.length})`
+                      : t.refreshTodoist
+                }
+                disabled={todoistSyncing}
+                onClick={() => void syncTodoist()}
+              >
+                <TodoistIcon />
+                <span className={`toolbar-icon-btn__dot dot ${
+                  failedTaskIds.length > 0
+                    ? 'dot--err'
+                    : todoistSyncing || syncingTaskIds.length > 0
+                      ? 'dot--sync'
+                      : 'dot--ok'
+                }`} />
+              </button>
+              {failedTaskIds.length > 0 && (
+                <button
+                  className="btn btn--danger btn--sm"
+                  onClick={() => {
+                    for (const id of failedTaskIds) void retryTaskSync(id);
+                  }}
+                >
+                  {t.retry} ({failedTaskIds.length})
+                </button>
+              )}
+            </>
+          )}
+
+          <button
+            type="button"
+            className="btn btn--primary toolbar-icon-btn"
+            aria-label={t.printBtn}
+            title={t.printBtn}
+            onClick={() => {
+              if (
+                wellbeingCfg.enabled
+                && wellbeingCfg.prePrintCheck
+                && wellbeingReport.issues.length > 0
+              ) {
+                setPrePrintOpen(true);
+              } else {
+                window.print();
+              }
+            }}
           >
-            {igor.status === 'offline' ? '● IGOR offline' : '● IGOR'}
-          </span>
-        )}
-        {googleClientId && (
-          <button className="btn" title="Refresh Google Calendar (birthdays + timed events)" onClick={() => void loadBirthdays()}>↻ Calendar</button>
-        )}
-        <button className="btn btn--primary" onClick={() => window.print()}>Print</button>
-        {onOpenSettings && <button className="btn" onClick={onOpenSettings}>⚙ Settings</button>}
+            <PrinterIcon />
+          </button>
+          {onOpenSettings && (
+            <button
+              type="button"
+              className="btn toolbar-icon-btn"
+              aria-label={t.settingsBtn}
+              title={t.settingsBtn}
+              onClick={onOpenSettings}
+            >
+              <SettingsIcon />
+            </button>
+          )}
+        </div>
       </div>
-      {importError && (
-        <div className="no-print toolbar__error" role="alert">
-          <span>{importError}</span>
-          <button className="btn--icon btn--ghost" aria-label="Dismiss" onClick={dismissImportError}>✕</button>
+
+      {prePrintOpen && (
+        <PrePrintCheckDialog
+          report={wellbeingReport}
+          onClose={() => setPrePrintOpen(false)}
+          onPrintAnyway={() => {
+            setPrePrintOpen(false);
+            window.print();
+          }}
+        />
+      )}
+
+      {bannerError && (
+        <div className="no-print toolbar__banner toolbar__banner--error" role="alert">
+          <span>{bannerError}</span>
+          <button className="btn btn--icon btn--ghost btn--sm" aria-label={t.dismiss} onClick={dismissBannerError}>✕</button>
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div className="no-print toolbar__banner toolbar__banner--warn" role="status">
+          <span>{warnings.join(' · ')}</span>
+          <button className="btn btn--icon btn--ghost btn--sm" aria-label={t.dismiss} onClick={dismissWarnings}>✕</button>
         </div>
       )}
     </>
