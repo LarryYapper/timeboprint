@@ -1,51 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <defs>
-    <clipPath id="sheet-clip">
-      <rect x="36" y="36" width="440" height="440" rx="88"/>
-    </clipPath>
-  </defs>
+  <!-- Simplified TimeboPrint mark: warm obsidian frame, editorial paper card, 4 clean Bauhaus timeboxes -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="#141311"/>
+  <rect x="46" y="46" width="420" height="420" rx="86" fill="#faf8f4"/>
 
-  <!-- Outer ink badge for crisp contrast on light and dark taskbars/tabs -->
-  <rect x="16" y="16" width="480" height="480" rx="104" fill="#18181b"/>
+  <!-- Row 1: Terracotta / coral full-width block -->
+  <rect x="92" y="100" width="328" height="86" rx="22" fill="#e05a47"/>
 
-  <!-- Editorial white paper interior -->
-  <g clip-path="url(#sheet-clip)">
-    <rect x="36" y="36" width="440" height="440" fill="#ffffff"/>
+  <!-- Row 2: Split ochre + deep teal blocks -->
+  <rect x="92" y="213" width="176" height="86" rx="22" fill="#e5a037"/>
+  <rect x="292" y="213" width="128" height="86" rx="22" fill="#1e8485"/>
 
-    <!-- Subtle hour gutter background -->
-    <rect x="36" y="116" width="92" height="360" fill="#f4f4f5"/>
-
-    <!-- Masthead header bar -->
-    <rect x="64" y="64" width="144" height="24" rx="5" fill="#18181b"/>
-    <rect x="356" y="64" width="16" height="24" rx="2" fill="#18181b"/>
-    <rect x="380" y="64" width="8" height="24" rx="2" fill="#18181b"/>
-    <rect x="396" y="64" width="22" height="24" rx="2" fill="#18181b"/>
-    <rect x="426" y="64" width="10" height="24" rx="2" fill="#18181b"/>
-
-    <!-- Swiss grid rules -->
-    <line x1="36" y1="116" x2="476" y2="116" stroke="#18181b" stroke-width="10"/>
-    <line x1="128" y1="116" x2="128" y2="476" stroke="#18181b" stroke-width="8"/>
-    <line x1="36" y1="224" x2="476" y2="224" stroke="#d4d4d8" stroke-width="6"/>
-    <line x1="36" y1="332" x2="476" y2="332" stroke="#d4d4d8" stroke-width="6"/>
-    <line x1="36" y1="436" x2="476" y2="436" stroke="#d4d4d8" stroke-width="6"/>
-
-    <!-- Hour gutter ticks -->
-    <rect x="60" y="158" width="44" height="14" rx="4" fill="#71717a"/>
-    <rect x="60" y="266" width="44" height="14" rx="4" fill="#71717a"/>
-    <rect x="60" y="374" width="44" height="14" rx="4" fill="#71717a"/>
-
-    <!-- Row 1: Coral-red routine block -->
-    <rect x="148" y="134" width="308" height="72" rx="14" fill="#dc584c"/>
-
-    <!-- Row 2: Split Ochre + Deep Teal blocks -->
-    <rect x="148" y="242" width="152" height="72" rx="14" fill="#e49b3b"/>
-    <rect x="316" y="242" width="140" height="72" rx="14" fill="#1f8a8c"/>
-
-    <!-- Row 3: Cobalt task block -->
-    <rect x="148" y="350" width="236" height="72" rx="14" fill="#2e6fd4"/>
-
-    <!-- Subtle red "now" indicator -->
-    <line x1="308" y1="232" x2="308" y2="432" stroke="#e11d48" stroke-width="8" stroke-linecap="round"/>
-    <circle cx="308" cy="232" r="14" fill="#e11d48" stroke="#ffffff" stroke-width="5"/>
-  </g>
+  <!-- Row 3: Deep ink anchor block -->
+  <rect x="92" y="326" width="236" height="86" rx="22" fill="#141311"/>
 </svg>
