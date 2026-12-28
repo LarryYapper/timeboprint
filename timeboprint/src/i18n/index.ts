@@ -485,6 +485,17 @@ const cs = {
   wizardRunAgainBtn: 'Spustit průvodce nastavením',
   wizardRoutinesDesc: (n: number) => `Máte připraveno ${n} výchozích bloků denní kostry (spánek, rutiny, jídla). Můžete je upravit kdykoli v Nastavení → Rutiny.`,
   wizardGcalHint: 'Google Kalendář propojíte v Nastavení → Integrace pomocí svých OAuth údajů.',
+
+  // Theme & Palette presets
+  themeHeading: 'Vzhled v prohlížeči',
+  themeLight: 'Světlý',
+  themeDark: 'Tmavý',
+  themeSystem: 'Systém',
+  themePrintWhiteNote: 'Platí pouze pro zobrazení na obrazovce — tisk zůstává vždy na čistém bílém papíru.',
+  palettePresetsHeading: 'Barevná paleta bloků',
+  onAirExplainerTitle: 'Co je On Air for Jellyfin?',
+  onAirExplainerDesc: 'Bezplatný plugin pro váš Jellyfin server, který plánuje seriály a filmy na jednotlivé dny v týdnu. TimeboPrint si z něj automaticky stahuje dnešní plakáty, čísla epizod a délky — nemusíte spravovat rozvrh na dvou místech.',
+  onAirDownloadLink: 'Stáhnout On Air z GitHubu ↗',
 };
 
 const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
@@ -920,6 +931,17 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   wizardRunAgainBtn: 'Run setup wizard',
   wizardRoutinesDesc: (n: number) => `${n} default daily skeleton blocks (sleep, routines, meals) are ready. You can customize them anytime in Settings → Routines.`,
   wizardGcalHint: 'Connect Google Calendar in Settings → Integrations with your OAuth credentials.',
+
+  // Theme & Palette presets
+  themeHeading: 'Browser appearance',
+  themeLight: 'Light',
+  themeDark: 'Dark',
+  themeSystem: 'System',
+  themePrintWhiteNote: 'Applies to on-screen viewing only — printing always uses a clean white paper background.',
+  palettePresetsHeading: 'Block color palette',
+  onAirExplainerTitle: 'What is On Air for Jellyfin?',
+  onAirExplainerDesc: 'A free Jellyfin server plugin for intentional weekly TV & movie watch planning. TimeboPrint automatically pulls today’s posters, episode codes, and runtimes from it — one schedule, zero duplication.',
+  onAirDownloadLink: 'Download On Air on GitHub ↗',
 };
 
 export type Messages = typeof cs;

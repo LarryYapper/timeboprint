@@ -34,29 +34,40 @@ describe('SetupWizardDialog', () => {
     });
   });
 
-  it('walks through all 3 steps and marks setupCompleted on finish', async () => {
+  it('walks through Basics (theme + palettes), Routines, and Integrations (Todoist -> GCal -> On Air with explainer & port 8096)', async () => {
     const updateSettings = vi.fn().mockResolvedValue(undefined);
     const setRange = vi.fn();
-    usePlanner.setState({ updateSettings, setRange });
+    const saveSkeletonAndRollForward = vi.fn().mockResolvedValue(undefined);
+    usePlanner.setState({ updateSettings, setRange, saveSkeletonAndRollForward });
 
     const onClose = vi.fn();
     const onOpenSettings = vi.fn();
     render(<SetupWizardDialog onClose={onClose} onOpenSettings={onOpenSettings} />);
 
+    // Step 1: Basics, Theme (with print-white note), Color Palettes
     expect(screen.getByText('Welcome to TimeboPrint')).toBeInTheDocument();
-    expect(screen.getByText('Step 1 of 3')).toBeInTheDocument();
+    expect(screen.getByText(/printing always uses a clean white paper background/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dark' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Swiss Bold/i })).toBeInTheDocument();
 
+    // Step 2: Routines & breaks
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByText('Step 2 of 3')).toBeInTheDocument();
-    expect(screen.getByLabelText('Local URL (Home LAN)')).toBeInTheDocument();
-    expect(screen.getByLabelText('Remote access URL (Tailscale / Public, optional)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /\+ Add routine/i })).toBeInTheDocument();
 
+    // Step 3: Integrations (Todoist -> Google Calendar -> On Air with explainer, download link & port 8096)
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByText('Step 3 of 3')).toBeInTheDocument();
+    expect(screen.getByText('What is On Air for Jellyfin?')).toBeInTheDocument();
+    const dlLink = screen.getByRole('link', { name: /Download On Air/i });
+    expect(dlLink).toHaveAttribute('href', 'https://github.com/LarryYapper/on-air-for-jellyfin/releases');
+    const localPortInput = screen.getByLabelText('Local URL (Home LAN) port') as HTMLInputElement;
+    expect(localPortInput.value).toBe('8096');
 
     fireEvent.click(screen.getByRole('button', { name: 'Start planning' }));
     await waitFor(() => {
       expect(updateSettings).toHaveBeenCalledWith({ setupCompleted: true });
+      expect(saveSkeletonAndRollForward).toHaveBeenCalled();
       expect(onClose).toHaveBeenCalled();
     });
   });

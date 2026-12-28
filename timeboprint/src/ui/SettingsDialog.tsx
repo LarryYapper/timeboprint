@@ -2,12 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { normalizeName } from '../../shared/date.ts';
 import type { TodoistProjectRule } from '../../shared/types.ts';
 import { api } from '../api/client';
-import { DEFAULT_SETTINGS, DEFAULT_WATCH_TIMES, DEFAULT_WELLBEING } from '../constants';
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_WATCH_TIMES,
+  DEFAULT_WELLBEING,
+  TASK_PALETTE_PRESETS,
+} from '../constants';
 import { createBlock, type Block } from '../core/model';
 import { resolveWellbeingSettings } from '../core/wellbeing';
 import { inspectLegacyLocalStorage } from '../persistence/legacyImport';
 import { useT } from '../i18n';
 import { usePlanner } from '../store/usePlanner';
+import { ServerUrlInput } from './ServerUrlInput';
 
 export type SettingsTab = 'general' | 'routines' | 'wellbeing' | 'media' | 'integrations' | 'backup';
 
@@ -265,7 +271,7 @@ export function SettingsDialog({
     { id: 'general', label: t.settingsTabGeneral },
     { id: 'routines', label: t.settingsTabRoutines },
     { id: 'wellbeing', label: t.settingsTabWellbeing },
-    { id: 'media', label: t.settingsTabMedia },
+    ...(!secretsStatus.onAirConnected ? [{ id: 'media' as const, label: t.settingsTabMedia }] : []),
     {
       id: 'integrations',
       label: t.settingsTabIntegrations,
@@ -273,6 +279,8 @@ export function SettingsDialog({
     },
     { id: 'backup', label: t.settingsTabBackup },
   ];
+  const effectiveTab: SettingsTab =
+    activeTab === 'media' && secretsStatus.onAirConnected ? 'integrations' : activeTab;
 
   const oauthFields = (
     <>
@@ -342,7 +350,7 @@ export function SettingsDialog({
         <div className="settings-shell__body">
           <nav className="settings-nav" role="tablist" aria-label={t.settingsTitle}>
             {tabs.map((tab) => {
-              const on = activeTab === tab.id;
+              const on = effectiveTab === tab.id;
               return (
                 <button
                   key={tab.id}
@@ -360,31 +368,55 @@ export function SettingsDialog({
           </nav>
 
           <div className="settings-pane" role="tabpanel">
-            {activeTab === 'general' && (
+            {effectiveTab === 'general' && (
               <>
                 <div className="settings-card">
-                  <div className="settings-card__title">{t.languageHeading}</div>
-                  <div className="field" style={{ marginBottom: 0 }}>
-                    <div className="seg" role="group" aria-label={t.languageLabel}>
-                      <button
-                        type="button"
-                        className={`seg__btn${lang === 'cs' ? ' is-on' : ''}`}
-                        aria-pressed={lang === 'cs'}
-                        onClick={() => void updateSettings({ language: 'cs' })}
-                      >
-                        {t.langCzech}
-                      </button>
-                      <button
-                        type="button"
-                        className={`seg__btn${lang === 'en' ? ' is-on' : ''}`}
-                        aria-pressed={lang === 'en'}
-                        onClick={() => void updateSettings({ language: 'en' })}
-                      >
-                        {t.langEnglish}
-                      </button>
+                  <div className="settings-grid-2">
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label>{t.languageHeading}</label>
+                      <div className="seg" role="group" aria-label={t.languageLabel}>
+                        <button
+                          type="button"
+                          className={`seg__btn${lang === 'cs' ? ' is-on' : ''}`}
+                          aria-pressed={lang === 'cs'}
+                          onClick={() => void updateSettings({ language: 'cs' })}
+                        >
+                          {t.langCzech}
+                        </button>
+                        <button
+                          type="button"
+                          className={`seg__btn${lang === 'en' ? ' is-on' : ''}`}
+                          aria-pressed={lang === 'en'}
+                          onClick={() => void updateSettings({ language: 'en' })}
+                        >
+                          {t.langEnglish}
+                        </button>
+                      </div>
                     </div>
-                    <div className="dialog__hint">{t.languageHint}</div>
+
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label>{t.themeHeading}</label>
+                      <div className="seg" role="group" aria-label={t.themeHeading}>
+                        {(['light', 'dark', 'system'] as const).map((mode) => {
+                          const currentTheme = settings.theme ?? 'light';
+                          const label =
+                            mode === 'light' ? t.themeLight : mode === 'dark' ? t.themeDark : t.themeSystem;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              className={`seg__btn${currentTheme === mode ? ' is-on' : ''}`}
+                              aria-pressed={currentTheme === mode}
+                              onClick={() => void updateSettings({ theme: mode })}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
+                  <div className="dialog__hint" style={{ marginTop: 6 }}>{t.themePrintWhiteNote}</div>
                 </div>
 
                 <div className="settings-card">
@@ -444,7 +476,7 @@ export function SettingsDialog({
 
                 <div className="settings-card">
                   <div className="settings-card__head">
-                    <div className="settings-card__title">{t.taskAccentPalette}</div>
+                    <div className="settings-card__title">{t.palettePresetsHeading}</div>
                     <button
                       type="button"
                       className="btn btn--sm"
@@ -453,15 +485,34 @@ export function SettingsDialog({
                       {t.restoreDefaultPalette}
                     </button>
                   </div>
-                  <div className="settings-palette" aria-label={t.taskAccentPalette}>
-                    {settings.taskPalette.map((hex, i) => (
-                      <span
-                        key={`${hex}-${i}`}
-                        className="settings-palette__swatch"
-                        style={{ background: hex }}
-                        title={hex}
-                      />
-                    ))}
+                  <div className="palette-grid" aria-label={t.taskAccentPalette}>
+                    {TASK_PALETTE_PRESETS.map((preset) => {
+                      const active =
+                        settings.taskPalette.length === preset.colors.length
+                        && settings.taskPalette.every((c, i) => c.toLowerCase() === preset.colors[i].toLowerCase());
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={`palette-card${active ? ' is-on' : ''}`}
+                          aria-pressed={active}
+                          onClick={() => void updateSettings({ taskPalette: [...preset.colors] })}
+                        >
+                          <span className="palette-card__name">
+                            {lang === 'cs' ? preset.nameCs : preset.nameEn}
+                          </span>
+                          <span className="palette-card__swatches">
+                            {preset.colors.slice(0, 6).map((hex, i) => (
+                              <span
+                                key={`${preset.id}-${i}`}
+                                className="palette-card__dot"
+                                style={{ background: hex }}
+                              />
+                            ))}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -500,7 +551,7 @@ export function SettingsDialog({
               </>
             )}
 
-            {activeTab === 'routines' && (
+            {effectiveTab === 'routines' && (
               <div className="settings-card">
                 <div className="settings-card__title">{t.settingsTabRoutines}</div>
                 <div className="dialog__hint" style={{ marginTop: 0, marginBottom: 8 }}>
@@ -562,7 +613,7 @@ export function SettingsDialog({
               </div>
             )}
 
-            {activeTab === 'wellbeing' && (
+            {effectiveTab === 'wellbeing' && (
               <div className="settings-card">
                 <div className="settings-card__title">{t.wellbeingHeading}</div>
                 <div className="field">
@@ -667,7 +718,7 @@ export function SettingsDialog({
               </div>
             )}
 
-            {activeTab === 'media' && (
+            {effectiveTab === 'media' && (
               <>
                 <div className="settings-card">
                   <div className="settings-card__title">{t.tvDefaultTimesLabel}</div>
@@ -776,7 +827,7 @@ export function SettingsDialog({
               </>
             )}
 
-            {activeTab === 'integrations' && (
+            {effectiveTab === 'integrations' && (
               <>
                 <div className="settings-card">
                   <div className="settings-card__head">
@@ -1005,29 +1056,27 @@ export function SettingsDialog({
                           )}
                         </div>
                       </div>
-                      <div className="settings-grid-2">
-                        <div className="field">
-                          <label>{t.onAirServerUrlLabel}</label>
-                          <input
-                            className="input"
-                            aria-label={t.onAirServerUrlLabel}
-                            value={onAirServerUrl}
-                            onChange={(e) => setOnAirUrlDraft(e.target.value)}
-                            placeholder={t.onAirServerUrlPlaceholder}
-                          />
-                        </div>
-                        <div className="field">
-                          <label>{t.onAirRemoteUrlLabel}</label>
-                          <input
-                            className="input"
-                            aria-label={t.onAirRemoteUrlLabel}
-                            value={onAirRemoteUrl}
-                            onChange={(e) => setOnAirRemoteDraft(e.target.value)}
-                            placeholder={t.onAirRemoteUrlPlaceholder}
-                          />
-                        </div>
-                      </div>
-                      <div className="field field--row" style={{ marginBottom: 0 }}>
+                      <ServerUrlInput
+                        key={`local-${secretsStatus.onAirServerUrl ?? ''}`}
+                        label={t.onAirServerUrlLabel}
+                        value={onAirServerUrl}
+                        onChange={(v) => setOnAirUrlDraft(v)}
+                        defaultProtocol="http"
+                        defaultPort="8096"
+                        hostPlaceholder="192.168.1.10"
+                        portPlaceholder="8096"
+                      />
+                      <ServerUrlInput
+                        key={`remote-${secretsStatus.onAirRemoteUrl ?? ''}`}
+                        label={t.onAirRemoteUrlLabel}
+                        value={onAirRemoteUrl}
+                        onChange={(v) => setOnAirRemoteDraft(v)}
+                        defaultProtocol="https"
+                        defaultPort=""
+                        hostPlaceholder="jellyfin.example.ts.net"
+                        portPlaceholder="443"
+                      />
+                      <div className="field field--row">
                         <button
                           type="button"
                           className="btn btn--sm"
@@ -1050,31 +1099,65 @@ export function SettingsDialog({
                         </button>
                         <span className="dialog__hint" style={{ marginTop: 0 }}>{t.onAirRemoteHint}</span>
                       </div>
+                      <div className="field" style={{ marginBottom: 0, paddingTop: 8, borderTop: '1px solid var(--line)' }}>
+                        <label>{t.tvDefaultTimesLabel}</label>
+                        <div className="settings-grid-3">
+                          <div className="field" style={{ marginBottom: 0 }}>
+                            <label>{t.tvTimeMorning}</label>
+                            <input
+                              className="input"
+                              type="time"
+                              step={900}
+                              aria-label={`${t.tvDefaultTimesLabel} — ${t.tvTimeMorning}`}
+                              value={minToHHMM(watchTimes.morning)}
+                              onChange={(e) => patchWatchTime('morning', e.target.value)}
+                            />
+                          </div>
+                          <div className="field" style={{ marginBottom: 0 }}>
+                            <label>{t.tvTimeAfternoon}</label>
+                            <input
+                              className="input"
+                              type="time"
+                              step={900}
+                              aria-label={`${t.tvDefaultTimesLabel} — ${t.tvTimeAfternoon}`}
+                              value={minToHHMM(watchTimes.afternoon)}
+                              onChange={(e) => patchWatchTime('afternoon', e.target.value)}
+                            />
+                          </div>
+                          <div className="field" style={{ marginBottom: 0 }}>
+                            <label>{t.tvTimeEvening}</label>
+                            <input
+                              className="input"
+                              type="time"
+                              step={900}
+                              aria-label={`${t.tvDefaultTimesLabel} — ${t.tvTimeEvening}`}
+                              value={minToHHMM(watchTimes.evening)}
+                              onChange={(e) => patchWatchTime('evening', e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </>
                   ) : (
                     <>
-                      <div className="settings-grid-2">
-                        <div className="field">
-                          <label>{t.onAirServerUrlLabel}</label>
-                          <input
-                            className="input"
-                            aria-label={t.onAirServerUrlLabel}
-                            value={onAirServerUrl}
-                            onChange={(e) => setOnAirUrlDraft(e.target.value)}
-                            placeholder={t.onAirServerUrlPlaceholder}
-                          />
-                        </div>
-                        <div className="field">
-                          <label>{t.onAirRemoteUrlLabel}</label>
-                          <input
-                            className="input"
-                            aria-label={t.onAirRemoteUrlLabel}
-                            value={onAirRemoteUrl}
-                            onChange={(e) => setOnAirRemoteDraft(e.target.value)}
-                            placeholder={t.onAirRemoteUrlPlaceholder}
-                          />
-                        </div>
-                      </div>
+                      <ServerUrlInput
+                        label={t.onAirServerUrlLabel}
+                        value={onAirServerUrl}
+                        onChange={(v) => setOnAirUrlDraft(v)}
+                        defaultProtocol="http"
+                        defaultPort="8096"
+                        hostPlaceholder="192.168.1.10"
+                        portPlaceholder="8096"
+                      />
+                      <ServerUrlInput
+                        label={t.onAirRemoteUrlLabel}
+                        value={onAirRemoteUrl}
+                        onChange={(v) => setOnAirRemoteDraft(v)}
+                        defaultProtocol="https"
+                        defaultPort=""
+                        hostPlaceholder="jellyfin.example.ts.net"
+                        portPlaceholder="443"
+                      />
                       <div className="dialog__hint" style={{ marginTop: -4, marginBottom: 8 }}>
                         {t.onAirRemoteHint}
                       </div>
@@ -1134,7 +1217,7 @@ export function SettingsDialog({
               </>
             )}
 
-            {activeTab === 'backup' && (
+            {effectiveTab === 'backup' && (
               <div className="settings-card">
                 <div className="settings-card__title">{t.migrationBackupHeading}</div>
                 {(legacySnapshot.hasSettings || legacySnapshot.dayCount > 0) && (

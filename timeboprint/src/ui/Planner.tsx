@@ -67,6 +67,8 @@ export function Planner({
   const [localBooksOpen, setLocalBooksOpen] = useState(false);
   const [localMoviesOpen, setLocalMoviesOpen] = useState(false);
   const [bookDropPreview, setBookDropPreview] = useState<{ startMin: number; durMin: number } | null>(null);
+  const [screenRowH, setScreenRowH] = useState<number | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const draggingBookRef = useRef<BookConfig | null>(null);
   const coloredPosterBlocksRef = useRef<Set<string>>(new Set());
 
@@ -92,6 +94,32 @@ export function Planner({
     const timer = setInterval(() => setNow(new Date()), 15_000);
     return () => clearInterval(timer);
   }, []);
+
+  const hourCount = doc ? doc.endHour - doc.startHour + 1 : 18;
+  useEffect(() => {
+    function recomputeRowH() {
+      const gridEl = gridRef.current;
+      if (!gridEl || typeof window === 'undefined' || window.innerHeight <= 0) return;
+      const top = gridEl.getBoundingClientRect().top;
+      if (top <= 0) return;
+      // Reserve bottom breathing room for page bottom padding + stage bottom padding + grid border
+      const avail = window.innerHeight - top - 24;
+      if (avail <= 0) return;
+      const next = Math.max(18, Math.min(44, Math.floor(avail / Math.max(1, hourCount))));
+      setScreenRowH((prev) => (prev === next ? prev : next));
+    }
+    recomputeRowH();
+    const raf = window.requestAnimationFrame(recomputeRowH);
+    window.addEventListener('resize', recomputeRowH);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recomputeRowH) : null;
+    const masthead = gridRef.current?.parentElement?.querySelector('.page__masthead');
+    if (ro && masthead) ro.observe(masthead);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', recomputeRowH);
+      ro?.disconnect();
+    };
+  }, [hourCount, doc?.date, birthdays.length, allDayEvents.length, dayMovies.length]);
 
   // Backfill dominant poster color on any TV/movie block not yet locked or stuck near-white
   useEffect(() => {
@@ -267,7 +295,11 @@ export function Planner({
     >
       <div
         className="page"
-        style={{ '--print-row-h': `${fit.rowH}px`, '--hour-count': hours.length } as React.CSSProperties}
+        style={{
+          '--print-row-h': `${fit.rowH}px`,
+          '--hour-count': hours.length,
+          ...(screenRowH ? { '--row-h': `${screenRowH}px` } : {}),
+        } as React.CSSProperties}
       >
         <div className="page__masthead">
           <div className="page__masthead-main">
@@ -520,6 +552,7 @@ export function Planner({
         </div>
 
         <div
+          ref={gridRef}
           className={`grid${dragPreview || bookDropPreview ? ' grid--half-guides' : ''}`}
           onPointerDown={onGridPointerDown}
           onDragOver={(e) => {
