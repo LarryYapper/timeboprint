@@ -39,6 +39,9 @@ export function compareSemver(aRaw: string, bRaw: string): number {
 }
 
 export async function readAppVersion(appRoot: string): Promise<string> {
+  if (process.env.TIMEBOPRINT_APP_VERSION?.trim()) {
+    return normalizeVersion(process.env.TIMEBOPRINT_APP_VERSION);
+  }
   try {
     const raw = await fs.readFile(path.join(appRoot, 'package.json'), 'utf8');
     const parsed = JSON.parse(raw) as { version?: string };
