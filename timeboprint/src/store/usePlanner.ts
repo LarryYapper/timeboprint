@@ -89,6 +89,7 @@ interface PlannerState {
   todoistProjects: TodoistProjectDTO[];
   calendarSyncing: boolean;
   todoistSyncing: boolean;
+  todoistHasSynced: boolean;
   tvSyncing: boolean;
   tvAiringByDate: Record<string, DayTvShowItem[]>;
   onAirSyncing: boolean;
@@ -393,6 +394,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
     todoistProjects: [],
     calendarSyncing: false,
     todoistSyncing: false,
+    todoistHasSynced: false,
     tvSyncing: false,
     tvAiringByDate: {},
     onAirSyncing: false,
@@ -569,6 +571,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
         const cur = get().doc;
         set((s) => ({
           todoistSyncing: false,
+          todoistHasSynced: true,
           todoistTasks: res.tasks,
           todoistProjects: res.projects,
           secretsStatus: res.detectedUserId
@@ -1557,7 +1560,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
         if (secretsStatus.hasTodoistToken) {
           void get().syncTodoist();
         } else {
-          set({ todoistTasks: [], todoistProjects: [] });
+          set({ todoistTasks: [], todoistProjects: [], todoistHasSynced: false });
         }
         if (patch.tmdbApiKey !== undefined && secretsStatus.hasTmdbKey) {
           void get().syncTvDay();
