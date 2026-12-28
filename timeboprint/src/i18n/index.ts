@@ -505,6 +505,9 @@ const cs = {
   todoistSyncingMsg: 'Načítám úkoly z Todoistu…',
   todoistNotSyncedMsg: 'Todoist zatím není synchronizován.',
   todoistSyncNowBtn: 'Synchronizovat',
+  todoistUnreachableError: 'Nepodařilo se připojit k Todoistu. Zkontrolujte internetové připojení.',
+  todoistTokenRejectedError: 'Todoist odmítl API token. Zkontrolujte jej v Nastavení.',
+  todoistSyncFailedError: 'Synchronizace s Todoistem se nezdařila.',
   wellbeingTimelineAria: 'Přehled dne — jídlo, pauzy a upozornění',
 };
 
@@ -961,6 +964,9 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   todoistSyncingMsg: 'Syncing Todoist tasks…',
   todoistNotSyncedMsg: 'Todoist hasn’t synced yet.',
   todoistSyncNowBtn: 'Sync now',
+  todoistUnreachableError: 'Could not reach Todoist. Check your internet connection.',
+  todoistTokenRejectedError: 'Todoist rejected the API token. Check it in Settings.',
+  todoistSyncFailedError: 'Todoist sync failed.',
   wellbeingTimelineAria: 'Day overview — meals, breaks, and warnings',
 };
 

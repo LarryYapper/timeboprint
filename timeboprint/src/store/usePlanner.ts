@@ -585,9 +585,20 @@ export const usePlanner = create<PlannerState>((set, get) => {
         }
       } catch (e) {
         if (startSeq !== navSeq) return;
+        const lang = get().settings.language === 'en' ? 'en' : 'cs';
+        const tr = MESSAGES[lang];
+        const raw = e instanceof Error ? e.message : '';
+        let bannerError = raw || tr.todoistSyncFailedError;
+        if (/could not reach todoist/i.test(raw) || /failed to fetch/i.test(raw) || /network/i.test(raw)) {
+          bannerError = tr.todoistUnreachableError;
+        } else if (/rejected the api token/i.test(raw)) {
+          bannerError = tr.todoistTokenRejectedError;
+        } else if (!raw) {
+          bannerError = tr.todoistSyncFailedError;
+        }
         set({
           todoistSyncing: false,
-          bannerError: e instanceof Error ? e.message : 'Todoist sync failed.',
+          bannerError,
         });
       }
     },
