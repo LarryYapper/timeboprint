@@ -25,6 +25,7 @@ export interface StoredSecrets {
   googleTokenExpiry?: number;
   tmdbApiKey?: string;
   onAirServerUrl?: string;
+  onAirRemoteUrl?: string;
   onAirAccessToken?: string;
   onAirUserId?: string;
   onAirUsername?: string;
@@ -407,8 +408,9 @@ export function createFileStore(dataDir: string): FileStore {
       googleConnected: Boolean(s.googleClientId && s.googleClientSecret && s.googleRefreshToken),
       googleRedirectUri: redirectUri,
       hasTmdbKey: Boolean(s.tmdbApiKey),
-      onAirConnected: Boolean(s.onAirServerUrl && s.onAirAccessToken),
+      onAirConnected: Boolean((s.onAirServerUrl || s.onAirRemoteUrl) && s.onAirAccessToken),
       onAirServerUrl: s.onAirServerUrl ?? '',
+      onAirRemoteUrl: s.onAirRemoteUrl ?? '',
       onAirUsername: s.onAirUsername ?? '',
     };
   }

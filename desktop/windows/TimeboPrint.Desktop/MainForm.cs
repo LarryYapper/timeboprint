@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using TimeboPrint.Desktop.Services;
 
 namespace TimeboPrint.Desktop;
 
@@ -11,6 +13,7 @@ public sealed class MainForm : Form
 {
     private readonly WebView2 _webView;
     private readonly Label _statusLabel;
+    private readonly UpdateService _updateService = new();
     private Process? _serverProcess;
     private int _serverPort = 5173;
     private bool _exiting;
@@ -74,6 +77,18 @@ public sealed class MainForm : Form
 
             _webView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
             _webView.CoreWebView2.NavigationStarting += OnNavigationStarting;
+            _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+
+            var bridgeScript = $$"""
+                window.timeboDesktop = {
+                  platform: 'windows',
+                  version: '{{UpdateService.GetCurrentAppVersion()}}',
+                  installUpdate: function(payload) {
+                    window.chrome.webview.postMessage({ type: 'install-update', payload: payload });
+                  }
+                };
+                """;
+            await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(bridgeScript);
 
             _webView.Source = new Uri(baseUrl);
             _webView.Visible = true;
@@ -101,6 +116,56 @@ public sealed class MainForm : Form
             e.Cancel = true;
             OpenExternal(e.Uri);
         }
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("type", out var typeProp) || typeProp.GetString() != "install-update")
+            {
+                return;
+            }
+            if (!root.TryGetProperty("payload", out var payloadEl)) return;
+            var req = JsonSerializer.Deserialize<UpdateDownloadRequestDto>(payloadEl.GetRawText());
+            if (req is null) return;
+
+            _ = Task.Run(async () =>
+            {
+                var (result, shouldClose) = await _updateService.DownloadAndLaunchAsync(
+                    req,
+                    progress => PostToWeb("update-progress", progress));
+                PostToWeb("update-result", result);
+                if (shouldClose)
+                {
+                    await Task.Delay(350);
+                    BeginInvoke(() =>
+                    {
+                        StopServer();
+                        Application.Exit();
+                    });
+                }
+            });
+        }
+        catch
+        {
+            // Ignore malformed bridge messages
+        }
+    }
+
+    private void PostToWeb(string type, object payload)
+    {
+        if (IsDisposed || _webView.IsDisposed) return;
+        var json = JsonSerializer.Serialize(new { type, payload });
+        BeginInvoke(() =>
+        {
+            if (!IsDisposed && _webView.CoreWebView2 is not null)
+            {
+                _webView.CoreWebView2.PostWebMessageAsJson(json);
+            }
+        });
     }
 
     private bool ShouldOpenExternally(string? rawUri)
@@ -274,6 +339,7 @@ public sealed class MainForm : Form
         {
             _serverProcess?.Dispose();
             _serverProcess = null;
+            _updateService.Dispose();
         }
     }
 }

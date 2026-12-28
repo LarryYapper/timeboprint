@@ -22,10 +22,12 @@ const hhmmToMin = (s: string) => {
 export function SettingsDialog({
   onClose,
   onOpenTvShows,
+  onOpenWizard,
   initialTab = 'general',
 }: {
   onClose: () => void;
   onOpenTvShows?: () => void;
+  onOpenWizard?: () => void;
   initialTab?: SettingsTab;
 }) {
   const { lang, t } = useT();
@@ -44,9 +46,13 @@ export function SettingsDialog({
   const syncCalendar = usePlanner((s) => s.syncCalendar);
   const syncTodoist = usePlanner((s) => s.syncTodoist);
   const connectOnAir = usePlanner((s) => s.connectOnAir);
+  const updateOnAirUrls = usePlanner((s) => s.updateOnAirUrls);
   const disconnectOnAir = usePlanner((s) => s.disconnectOnAir);
   const syncOnAir = usePlanner((s) => s.syncOnAir);
   const onAirSyncing = usePlanner((s) => s.onAirSyncing);
+  const updateInfo = usePlanner((s) => s.updateInfo);
+  const checkingUpdate = usePlanner((s) => s.checkingUpdate);
+  const checkForUpdate = usePlanner((s) => s.checkForUpdate);
   const saveSkeletonAndRollForward = usePlanner((s) => s.saveSkeletonAndRollForward);
   const applyBootstrapData = usePlanner((s) => s.applyBootstrapData);
 
@@ -56,9 +62,11 @@ export function SettingsDialog({
   const [todoistTokenInput, setTodoistTokenInput] = useState('');
   const [tmdbKeyInput, setTmdbKeyInput] = useState('');
   const [onAirUrlDraft, setOnAirUrlDraft] = useState<string | null>(null);
+  const [onAirRemoteDraft, setOnAirRemoteDraft] = useState<string | null>(null);
   const [onAirUsername, setOnAirUsername] = useState('');
   const [onAirPassword, setOnAirPassword] = useState('');
   const [connectingOnAir, setConnectingOnAir] = useState(false);
+  const [savingOnAirUrls, setSavingOnAirUrls] = useState(false);
   const [startHourDraft, setStartHourDraft] = useState<string | null>(null);
   const [endHourDraft, setEndHourDraft] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -66,6 +74,7 @@ export function SettingsDialog({
 
   const googleClientId = googleClientIdDraft ?? secretsStatus.googleClientId;
   const onAirServerUrl = onAirUrlDraft ?? secretsStatus.onAirServerUrl ?? '';
+  const onAirRemoteUrl = onAirRemoteDraft ?? secretsStatus.onAirRemoteUrl ?? '';
   const startHourVal = startHourDraft ?? (doc ? String(doc.startHour) : '6');
   const endHourVal = endHourDraft ?? (doc ? String(doc.endHour) : '23');
 
@@ -453,6 +462,39 @@ export function SettingsDialog({
                         title={hex}
                       />
                     ))}
+                  </div>
+                </div>
+
+                <div className="settings-card">
+                  <div className="settings-card__head">
+                    <div className="settings-card__title">{t.updatesHeading}</div>
+                    <div className="field--row">
+                      {onOpenWizard && (
+                        <button type="button" className="btn btn--sm" onClick={onOpenWizard}>
+                          {t.wizardRunAgainBtn}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        disabled={checkingUpdate}
+                        onClick={() => void checkForUpdate(true)}
+                      >
+                        {checkingUpdate ? t.updateCheckingBtn : t.updateCheckBtn}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="dialog__hint" style={{ marginTop: 0 }}>
+                    {t.updateCurrentVersion(updateInfo?.currentVersion ?? '1.0.0')}
+                    {updateInfo && !updateInfo.error && (
+                      <>
+                        {' · '}
+                        {updateInfo.updateAvailable && updateInfo.latestVersion
+                          ? t.updateAvailableBanner(updateInfo.latestVersion)
+                          : t.updateUpToDate}
+                      </>
+                    )}
+                    {updateInfo?.error && <> · {updateInfo.error}</>}
                   </div>
                 </div>
               </>
@@ -954,25 +996,87 @@ export function SettingsDialog({
                   </div>
 
                   {secretsStatus.onAirConnected ? (
-                    <div className="field" style={{ marginBottom: 0 }}>
-                      <div style={{ fontSize: '12px', color: 'var(--ink-2)' }}>
-                        {t.onAirConnectedAs(
-                          secretsStatus.onAirUsername || 'Jellyfin',
-                          secretsStatus.onAirServerUrl || '',
-                        )}
-                      </div>
-                    </div>
-                  ) : (
                     <>
                       <div className="field">
-                        <label>{t.onAirServerUrlLabel}</label>
-                        <input
-                          className="input"
-                          aria-label={t.onAirServerUrlLabel}
-                          value={onAirServerUrl}
-                          onChange={(e) => setOnAirUrlDraft(e.target.value)}
-                          placeholder={t.onAirServerUrlPlaceholder}
-                        />
+                        <div style={{ fontSize: '12px', color: 'var(--ink-2)' }}>
+                          {t.onAirConnectedAs(
+                            secretsStatus.onAirUsername || 'Jellyfin',
+                            secretsStatus.onAirServerUrl || secretsStatus.onAirRemoteUrl || '',
+                          )}
+                        </div>
+                      </div>
+                      <div className="settings-grid-2">
+                        <div className="field">
+                          <label>{t.onAirServerUrlLabel}</label>
+                          <input
+                            className="input"
+                            aria-label={t.onAirServerUrlLabel}
+                            value={onAirServerUrl}
+                            onChange={(e) => setOnAirUrlDraft(e.target.value)}
+                            placeholder={t.onAirServerUrlPlaceholder}
+                          />
+                        </div>
+                        <div className="field">
+                          <label>{t.onAirRemoteUrlLabel}</label>
+                          <input
+                            className="input"
+                            aria-label={t.onAirRemoteUrlLabel}
+                            value={onAirRemoteUrl}
+                            onChange={(e) => setOnAirRemoteDraft(e.target.value)}
+                            placeholder={t.onAirRemoteUrlPlaceholder}
+                          />
+                        </div>
+                      </div>
+                      <div className="field field--row" style={{ marginBottom: 0 }}>
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          disabled={savingOnAirUrls || (!onAirServerUrl.trim() && !onAirRemoteUrl.trim())}
+                          onClick={async () => {
+                            setSavingOnAirUrls(true);
+                            const ok = await updateOnAirUrls({
+                              serverUrl: onAirServerUrl.trim(),
+                              remoteUrl: onAirRemoteUrl.trim(),
+                            });
+                            setSavingOnAirUrls(false);
+                            if (ok) {
+                              setOnAirUrlDraft(null);
+                              setOnAirRemoteDraft(null);
+                              setStatusMessage(t.onAirUrlsSavedToast);
+                            }
+                          }}
+                        >
+                          {t.onAirSaveUrlsBtn}
+                        </button>
+                        <span className="dialog__hint" style={{ marginTop: 0 }}>{t.onAirRemoteHint}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="settings-grid-2">
+                        <div className="field">
+                          <label>{t.onAirServerUrlLabel}</label>
+                          <input
+                            className="input"
+                            aria-label={t.onAirServerUrlLabel}
+                            value={onAirServerUrl}
+                            onChange={(e) => setOnAirUrlDraft(e.target.value)}
+                            placeholder={t.onAirServerUrlPlaceholder}
+                          />
+                        </div>
+                        <div className="field">
+                          <label>{t.onAirRemoteUrlLabel}</label>
+                          <input
+                            className="input"
+                            aria-label={t.onAirRemoteUrlLabel}
+                            value={onAirRemoteUrl}
+                            onChange={(e) => setOnAirRemoteDraft(e.target.value)}
+                            placeholder={t.onAirRemoteUrlPlaceholder}
+                          />
+                        </div>
+                      </div>
+                      <div className="dialog__hint" style={{ marginTop: -4, marginBottom: 8 }}>
+                        {t.onAirRemoteHint}
                       </div>
                       <div className="settings-grid-2">
                         <div className="field">
@@ -999,17 +1103,24 @@ export function SettingsDialog({
                         <button
                           type="button"
                           className="btn btn--primary btn--sm"
-                          disabled={connectingOnAir || !onAirServerUrl.trim() || !onAirUsername.trim()}
+                          disabled={
+                            connectingOnAir
+                            || (!onAirServerUrl.trim() && !onAirRemoteUrl.trim())
+                            || !onAirUsername.trim()
+                          }
                           onClick={async () => {
                             setConnectingOnAir(true);
                             const ok = await connectOnAir({
                               serverUrl: onAirServerUrl.trim(),
+                              remoteUrl: onAirRemoteUrl.trim(),
                               username: onAirUsername.trim(),
                               password: onAirPassword,
                             });
                             setConnectingOnAir(false);
                             if (ok) {
                               setOnAirPassword('');
+                              setOnAirUrlDraft(null);
+                              setOnAirRemoteDraft(null);
                               setStatusMessage(t.onAirConnectedToast);
                             }
                           }}

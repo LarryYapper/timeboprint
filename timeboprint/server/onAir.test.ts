@@ -1,10 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { authenticateOnAir, fetchOnAirDay, normalizeServerUrl, OnAirError } from './onAir.ts';
+import {
+  authenticateOnAir,
+  clearOnAirEndpointCache,
+  fetchOnAirDay,
+  normalizeServerUrl,
+  OnAirError,
+  resolveOnAirEndpoint,
+} from './onAir.ts';
 
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  clearOnAirEndpointCache();
   vi.restoreAllMocks();
 });
 
@@ -39,6 +47,9 @@ describe('onAir server adapter', () => {
 
     expect(result).toEqual({
       serverUrl: 'http://localhost:8096',
+      remoteUrl: '',
+      activeUrl: 'http://localhost:8096',
+      activeKind: 'local',
       accessToken: 'tok-123',
       userId: 'u-1',
       username: 'Filip',
@@ -113,5 +124,24 @@ describe('onAir server adapter', () => {
       runtimeMin: 106,
       posterUrl: '/api/onair/image?itemId=99999999-8888-7777-6666-555555555555&tag=mtag',
     });
+  });
+
+  it('fails over from unreachable Home LAN URL to Remote URL', async () => {
+    const mockFetch = vi.fn()
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ServerName: 'Home' }), { status: 200 }));
+    globalThis.fetch = mockFetch as unknown as typeof fetch;
+
+    const resolved = await resolveOnAirEndpoint(
+      { serverUrl: 'http://192.168.1.10:8096', remoteUrl: 'https://jellyfin.example.ts.net' },
+      { forceProbe: true },
+    );
+
+    expect(resolved).toEqual({
+      activeUrl: 'https://jellyfin.example.ts.net',
+      kind: 'remote',
+    });
+    expect(String(mockFetch.mock.calls[0][0])).toBe('http://192.168.1.10:8096/System/Info/Public');
+    expect(String(mockFetch.mock.calls[1][0])).toBe('https://jellyfin.example.ts.net/System/Info/Public');
   });
 });

@@ -17,11 +17,14 @@ import {
 import { fetchGoogleCalendarDay, listGoogleCalendars } from './googleCalendar.ts';
 import {
   authenticateOnAir,
+  clearOnAirEndpointCache,
   fetchOnAirDay,
+  normalizeOptionalServerUrl,
   OnAirError,
   serveOnAirImage,
 } from './onAir.ts';
 import { createFileStore, type FileStore, type LegacyLocalStoragePayload } from './store.ts';
+import { checkForAppUpdate, readAppVersion } from './updater.ts';
 import {
   fetchTmdbMovieDetails,
   fetchTmdbShowDetails,
@@ -130,6 +133,14 @@ export function createAppServer(opts?: { dataDir?: string; distDir?: string }): 
     try {
       if (pathname === '/api/health' && method === 'GET') {
         sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (pathname === '/api/app/update-check' && method === 'GET') {
+        const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
+        const currentVersion = await readAppVersion(APP_ROOT);
+        const result = await checkForAppUpdate(currentVersion, { force });
+        sendJson(res, 200, result);
         return;
       }
 
@@ -479,18 +490,21 @@ export function createAppServer(opts?: { dataDir?: string; distDir?: string }): 
       if (pathname === '/api/onair/connect' && method === 'POST') {
         const body = await readJsonBody<{
           serverUrl?: string;
+          remoteUrl?: string;
           username?: string;
           password?: string;
           accessToken?: string;
         }>(req);
         const auth = await authenticateOnAir({
-          serverUrl: body.serverUrl ?? '',
+          serverUrl: body.serverUrl,
+          remoteUrl: body.remoteUrl,
           username: body.username,
           password: body.password,
           accessToken: body.accessToken,
         });
         await store.saveSecrets({
           onAirServerUrl: auth.serverUrl,
+          onAirRemoteUrl: auth.remoteUrl,
           onAirAccessToken: auth.accessToken,
           onAirUserId: auth.userId,
           onAirUsername: auth.username,
@@ -498,13 +512,33 @@ export function createAppServer(opts?: { dataDir?: string; distDir?: string }): 
         sendJson(res, 200, {
           secretsStatus: await store.getSecretsStatus(redirectUri),
           pluginVersion: auth.pluginVersion,
+          activeKind: auth.activeKind,
         });
         return;
       }
 
+      if (pathname === '/api/onair/urls' && method === 'PUT') {
+        const body = await readJsonBody<{ serverUrl?: string; remoteUrl?: string }>(req);
+        const serverUrl = normalizeOptionalServerUrl(body.serverUrl);
+        const remoteUrl = normalizeOptionalServerUrl(body.remoteUrl);
+        if (!serverUrl && !remoteUrl) {
+          sendJson(res, 400, { error: 'Provide at least a local or remote Jellyfin server URL.' });
+          return;
+        }
+        clearOnAirEndpointCache();
+        await store.saveSecrets({
+          onAirServerUrl: serverUrl,
+          onAirRemoteUrl: remoteUrl,
+        });
+        sendJson(res, 200, await store.getSecretsStatus(redirectUri));
+        return;
+      }
+
       if (pathname === '/api/onair/disconnect' && method === 'POST') {
+        clearOnAirEndpointCache();
         await store.saveSecrets({
           onAirServerUrl: '',
+          onAirRemoteUrl: '',
           onAirAccessToken: '',
           onAirUserId: '',
           onAirUsername: '',
@@ -515,21 +549,26 @@ export function createAppServer(opts?: { dataDir?: string; distDir?: string }): 
 
       if (pathname === '/api/onair/day' && method === 'GET') {
         const secrets = await store.getSecrets();
-        if (!secrets.onAirServerUrl || !secrets.onAirAccessToken) {
+        if ((!secrets.onAirServerUrl && !secrets.onAirRemoteUrl) || !secrets.onAirAccessToken) {
           sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
           return;
         }
         const date = url.searchParams.get('date') || todayISOInZone();
         const tzRaw = Number(url.searchParams.get('tzOffset'));
         const tzOffset = Number.isFinite(tzRaw) ? tzRaw : 0;
-        const result = await fetchOnAirDay(secrets.onAirServerUrl, secrets.onAirAccessToken, date, tzOffset);
+        const result = await fetchOnAirDay(
+          { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl },
+          secrets.onAirAccessToken,
+          date,
+          tzOffset,
+        );
         sendJson(res, 200, result);
         return;
       }
 
       if (pathname === '/api/onair/image' && method === 'GET') {
         const secrets = await store.getSecrets();
-        if (!secrets.onAirServerUrl || !secrets.onAirAccessToken) {
+        if ((!secrets.onAirServerUrl && !secrets.onAirRemoteUrl) || !secrets.onAirAccessToken) {
           sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
           return;
         }
@@ -537,7 +576,7 @@ export function createAppServer(opts?: { dataDir?: string; distDir?: string }): 
         const tag = url.searchParams.get('tag');
         const { buffer, contentType } = await serveOnAirImage(
           dataDir,
-          secrets.onAirServerUrl,
+          { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl },
           secrets.onAirAccessToken,
           itemId,
           tag,

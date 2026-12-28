@@ -441,8 +441,13 @@ const cs = {
   // On Air for Jellyfin
   onAirHeading: 'On Air for Jellyfin',
   onAirHint: 'Živá synchronizace seriálů a filmů z vašeho pluginu On Air na Jellyfinu. Připojený On Air slouží jako zdroj pravdy pro dnešní i zítřejší plakáty.',
-  onAirServerUrlLabel: 'Adresa Jellyfin serveru',
+  onAirServerUrlLabel: 'Lokální adresa (domácí síť)',
   onAirServerUrlPlaceholder: 'http://192.168.1.10:8096',
+  onAirRemoteUrlLabel: 'Vzdálený přístup (Tailscale / veřejná URL, volitelné)',
+  onAirRemoteUrlPlaceholder: 'https://jellyfin.example.ts.net',
+  onAirRemoteHint: 'Při nedostupnosti domácí sítě se TimeboPrint automaticky přepne na vzdálenou adresu.',
+  onAirSaveUrlsBtn: 'Uložit adresy',
+  onAirUrlsSavedToast: 'Adresy On Air uloženy.',
   onAirUsernameLabel: 'Uživatelské jméno',
   onAirPasswordLabel: 'Heslo',
   onAirConnectBtn: 'Připojit On Air',
@@ -452,6 +457,34 @@ const cs = {
   onAirConnectedToast: 'On Air připojen.',
   onAirDisconnectedToast: 'On Air odpojen.',
   onAirMovieScheduleSlot: (min: number) => `Naplánovat film na večer (${min} min)`,
+
+  // App updates
+  updatesHeading: 'Aktualizace aplikace',
+  updateCurrentVersion: (v: string) => `Aktuální verze: v${v}`,
+  updateCheckBtn: 'Zkontrolovat aktualizace',
+  updateCheckingBtn: 'Kontroluji…',
+  updateUpToDate: 'Máte nejnovější verzi.',
+  updateAvailableBanner: (v: string) => `Je dostupná nová verze TimeboPrint v${v}`,
+  updateInstallBtn: 'Stáhnout a nainstalovat',
+  updateDownloadBtn: 'Otevřít vydání',
+  updateDownloading: (pct: number) => `Stahování aktualizace (${pct} %)…`,
+  updateInstalling: 'Instalace aktualizace a restart…',
+  updateDismissAria: 'Skrýt upozornění na aktualizaci',
+
+  // Setup wizard
+  wizardTitle: 'Vítejte v TimeboPrint',
+  wizardStepOf: (step: number, total: number) => `Krok ${step} z ${total}`,
+  wizardWelcomeDesc: 'Nastavme si váš denní časový plán během chvilky. Všechny integrace jsou volitelné a můžete je kdykoli změnit v Nastavení.',
+  wizardStepBasics: 'Základy',
+  wizardStepIntegrations: 'Integrace',
+  wizardStepRoutines: 'Rutiny & pauzy',
+  wizardNextBtn: 'Pokračovat',
+  wizardBackBtn: 'Zpět',
+  wizardSkipBtn: 'Přeskočit',
+  wizardFinishBtn: 'Začít plánovat',
+  wizardRunAgainBtn: 'Spustit průvodce nastavením',
+  wizardRoutinesDesc: (n: number) => `Máte připraveno ${n} výchozích bloků denní kostry (spánek, rutiny, jídla). Můžete je upravit kdykoli v Nastavení → Rutiny.`,
+  wizardGcalHint: 'Google Kalendář propojíte v Nastavení → Integrace pomocí svých OAuth údajů.',
 };
 
 const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
@@ -843,8 +876,13 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   // On Air for Jellyfin
   onAirHeading: 'On Air for Jellyfin',
   onAirHint: 'Live sync of TV shows and movies from your Jellyfin On Air plugin. When connected, On Air acts as the single source of truth for daily masthead posters.',
-  onAirServerUrlLabel: 'Jellyfin server URL',
+  onAirServerUrlLabel: 'Local URL (Home LAN)',
   onAirServerUrlPlaceholder: 'http://192.168.1.10:8096',
+  onAirRemoteUrlLabel: 'Remote access URL (Tailscale / Public, optional)',
+  onAirRemoteUrlPlaceholder: 'https://jellyfin.example.ts.net',
+  onAirRemoteHint: 'When Home LAN is unreachable, TimeboPrint automatically fails over to the remote URL.',
+  onAirSaveUrlsBtn: 'Save URLs',
+  onAirUrlsSavedToast: 'On Air URLs saved.',
   onAirUsernameLabel: 'Username',
   onAirPasswordLabel: 'Password',
   onAirConnectBtn: 'Connect On Air',
@@ -854,6 +892,34 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   onAirConnectedToast: 'On Air connected.',
   onAirDisconnectedToast: 'On Air disconnected.',
   onAirMovieScheduleSlot: (min: number) => `Schedule movie for evening (${min} min)`,
+
+  // App updates
+  updatesHeading: 'App updates',
+  updateCurrentVersion: (v: string) => `Current version: v${v}`,
+  updateCheckBtn: 'Check for updates',
+  updateCheckingBtn: 'Checking…',
+  updateUpToDate: 'You are up to date.',
+  updateAvailableBanner: (v: string) => `TimeboPrint v${v} is available`,
+  updateInstallBtn: 'Download & install',
+  updateDownloadBtn: 'Open release',
+  updateDownloading: (pct: number) => `Downloading update (${pct}%)…`,
+  updateInstalling: 'Installing update & restarting…',
+  updateDismissAria: 'Dismiss update banner',
+
+  // Setup wizard
+  wizardTitle: 'Welcome to TimeboPrint',
+  wizardStepOf: (step: number, total: number) => `Step ${step} of ${total}`,
+  wizardWelcomeDesc: 'Let’s set up your daily timeboxing sheet in a minute. All integrations are optional and can be changed anytime in Settings.',
+  wizardStepBasics: 'Basics',
+  wizardStepIntegrations: 'Integrations',
+  wizardStepRoutines: 'Routines & breaks',
+  wizardNextBtn: 'Continue',
+  wizardBackBtn: 'Back',
+  wizardSkipBtn: 'Skip',
+  wizardFinishBtn: 'Start planning',
+  wizardRunAgainBtn: 'Run setup wizard',
+  wizardRoutinesDesc: (n: number) => `${n} default daily skeleton blocks (sleep, routines, meals) are ready. You can customize them anytime in Settings → Routines.`,
+  wizardGcalHint: 'Connect Google Calendar in Settings → Integrations with your OAuth credentials.',
 };
 
 export type Messages = typeof cs;
