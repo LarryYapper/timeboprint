@@ -50,6 +50,7 @@ export interface PrintRecord {
 export type TodoistProjectRule = 'all' | 'assigned_only' | 'excluded';
 export type TodoistOpenTarget = 'desktop' | 'web';
 export type AppLanguage = 'cs' | 'en';
+export type AppTheme = 'light' | 'dark' | 'system';
 export type IsoWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7; // 1 = Mon (Po) .. 7 = Sun (Ne)
 export type TvShowMode = 'library' | 'airing';
 export type TvShowStatus = 'active' | 'waiting';
@@ -208,6 +209,7 @@ export interface TmdbMovieDetailsDTO extends TmdbMovieSearchResultDTO {
 export interface Settings {
   setupCompleted?: boolean;
   language?: AppLanguage;
+  theme?: AppTheme;
   tvTitleLanguage?: AppLanguage;
   tvHideHiatus?: boolean;
   tvDefaultTimes?: WatchDefaultTimes;

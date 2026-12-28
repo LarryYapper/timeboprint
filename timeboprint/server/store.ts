@@ -243,6 +243,7 @@ function normalizeSettings(raw: Partial<Settings> | null | undefined): Settings 
   return {
     ...DEFAULT_SETTINGS,
     ...s,
+    theme: s.theme === 'dark' || s.theme === 'system' ? s.theme : 'light',
     language: s.language === 'en' ? 'en' : 'cs',
     tvTitleLanguage: s.tvTitleLanguage === 'cs' ? 'cs' : 'en',
     tvHideHiatus: Boolean(s.tvHideHiatus),

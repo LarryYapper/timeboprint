@@ -570,7 +570,7 @@
   font-family: var(--font-sans);
   cursor: crosshair;
 }
-.grid__row { display: flex; height: var(--row-h); border-bottom: 1.5px solid var(--line-frame); }
+.grid__row { display: flex; height: var(--row-h); box-sizing: border-box; border-bottom: 1.5px solid var(--line-frame); }
 .grid__row:last-child { border-bottom: none; }
 .grid__hour {
   width: var(--label-w);

@@ -16,6 +16,52 @@ export const TASK_PALETTE = [
   '#0d939f', '#0f97d1', '#3077b5', '#d54583', '#a3451f',
 ];
 
+export interface TaskPalettePreset {
+  id: string;
+  nameCs: string;
+  nameEn: string;
+  colors: string[];
+}
+
+export const TASK_PALETTE_PRESETS: TaskPalettePreset[] = [
+  {
+    id: 'risograph',
+    nameCs: 'Risograph / Bauhaus',
+    nameEn: 'Risograph / Bauhaus',
+    colors: [...TASK_PALETTE],
+  },
+  {
+    id: 'swiss-bold',
+    nameCs: 'Švýcarský kontrast',
+    nameEn: 'Swiss Bold',
+    colors: ['#e11d48', '#2563eb', '#059669', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#4f46e5'],
+  },
+  {
+    id: 'nordic-calm',
+    nameCs: 'Severský klid',
+    nameEn: 'Nordic Calm',
+    colors: ['#4a7c8c', '#6b8f71', '#b57b5b', '#7b6d8d', '#c29b54', '#56758f', '#8e6b74', '#4e8a7d'],
+  },
+  {
+    id: 'botanical',
+    nameCs: 'Botanický inkoust',
+    nameEn: 'Botanical Ink',
+    colors: ['#2d6a4f', '#52796f', '#bc6c25', '#9b2226', '#3d5a80', '#606c38', '#8338ec', '#b56576'],
+  },
+  {
+    id: 'terracotta',
+    nameCs: 'Teplá terakota',
+    nameEn: 'Warm Terracotta',
+    colors: ['#c85a32', '#d9822b', '#a63d40', '#6c7a4e', '#3c6e71', '#8d5b4c', '#b86f52', '#4a5759'],
+  },
+  {
+    id: 'mono-coral',
+    nameCs: 'Grafit & korál',
+    nameEn: 'Graphite & Coral',
+    colors: ['#dc584c', '#27272a', '#52525b', '#0d9488', '#3f3f46', '#e07a5f', '#71717a', '#1d4ed8'],
+  },
+];
+
 export const DEFAULT_TITLE = 'Timeboxing';
 export const DEFAULT_QUOTE =
   '„What I do everyday matters more than what I do once in a while." – Gretchen Rubin';

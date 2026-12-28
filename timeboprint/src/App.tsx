@@ -18,6 +18,7 @@ export default function App() {
   const bannerError = usePlanner((s) => s.bannerError);
   const syncCalendar = usePlanner((s) => s.syncCalendar);
   const googleConnected = usePlanner((s) => s.secretsStatus.googleConnected);
+  const theme = usePlanner((s) => s.settings.theme ?? 'light');
   const selectedId = usePlanner((s) => s.selectedId);
   const remove = usePlanner((s) => s.remove);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -25,6 +26,29 @@ export default function App() {
   const [booksDialogOpen, setBooksDialogOpen] = useState(false);
   const [tvDialogOpen, setTvDialogOpen] = useState(false);
   const [moviesDialogOpen, setMoviesDialogOpen] = useState(false);
+
+  // Apply light / dark / system browser theme (printing always forces white paper in CSS)
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.dataset.theme = 'dark';
+      return;
+    }
+    if (theme === 'light') {
+      delete root.dataset.theme;
+      return;
+    }
+    const mq = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)')
+      : null;
+    const apply = () => {
+      if (mq?.matches) root.dataset.theme = 'dark';
+      else delete root.dataset.theme;
+    };
+    apply();
+    mq?.addEventListener?.('change', apply);
+    return () => mq?.removeEventListener?.('change', apply);
+  }, [theme]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

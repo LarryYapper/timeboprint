@@ -844,3 +844,93 @@
   border-top: 1px solid var(--line);
   background: var(--surface-subtle);
 }
+
+/* On Air protocol + host + port picker */
+.url-picker {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.url-picker__proto {
+  flex: 0 0 auto;
+}
+.url-picker__host {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.url-picker__colon {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+.url-picker__port {
+  width: 68px;
+  flex: 0 0 68px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Color palette presets */
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.palette-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.palette-card:hover {
+  border-color: var(--ink-3);
+  background: var(--surface-subtle);
+}
+.palette-card.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.palette-card__name {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.palette-card__swatches {
+  display: flex;
+  gap: 4px;
+}
+.palette-card__dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+/* On Air explainer box in Setup Wizard */
+.onair-explainer {
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.onair-explainer__title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+.onair-explainer__desc {
+  font-size: 11px;
+  color: var(--ink-2);
+  line-height: 1.4;
+  margin-bottom: 5px;
+}
+.onair-explainer__link {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+}
