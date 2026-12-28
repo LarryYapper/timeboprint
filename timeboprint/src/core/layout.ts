@@ -1,5 +1,5 @@
 import type { Block } from './model';
-import { clamp } from './time';
+import { clamp, SNAP } from './time';
 
 /** One rendered piece of a block within a single hour-row of the quarter grid. */
 export interface Segment {
@@ -50,7 +50,7 @@ export function layoutDay(blocks: Block[], startHour: number, endHour: number): 
 
   const out: Segment[] = [];
   for (const raws of byRow.values()) {
-    // Greedy lane assignment over quarter-intervals (sorted by start).
+    // 1. Assign each block in the row a stable vertical lane via greedy interval coloring.
     const sorted = [...raws].sort((a, z) => a.qStart - z.qStart || a.qEnd - z.qEnd);
     const laneEnds: number[] = [];
     const laneOf = new Map<Raw, number>();
@@ -64,17 +64,45 @@ export function layoutDay(blocks: Block[], startHour: number, endHour: number): 
       }
       laneOf.set(r, lane);
     }
-    const laneCount = laneEnds.length;
+
+    // 2. Partition the row at all start/end breakpoints so non-overlapping portions
+    //    fill the full row height and only overlapping slices split vertically.
+    const pts = Array.from(new Set(sorted.flatMap((r) => [r.qStart, r.qEnd]))).sort((a, z) => a - z);
+    const piecesByRaw = new Map<Raw, Array<{ qStart: number; qEnd: number; lane: number; laneCount: number }>>();
+    for (const r of sorted) piecesByRaw.set(r, []);
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (b <= a) continue;
+      const active = sorted
+        .filter((r) => r.qStart <= a && r.qEnd >= b)
+        .sort((x, y) => laneOf.get(x)! - laneOf.get(y)!);
+      const sliceLaneCount = active.length;
+      active.forEach((r, idx) => {
+        const list = piecesByRaw.get(r)!;
+        const prev = list[list.length - 1];
+        if (prev && prev.qEnd === a && prev.lane === idx && prev.laneCount === sliceLaneCount) {
+          prev.qEnd = b;
+        } else {
+          list.push({ qStart: a, qEnd: b, lane: idx, laneCount: sliceLaneCount });
+        }
+      });
+    }
+
     for (const r of sorted) {
-      out.push({
-        blockId: r.blockId,
-        rowIndex: r.rowIndex,
-        leftPct: (r.qStart / QUARTERS) * 100,
-        widthPct: ((r.qEnd - r.qStart) / QUARTERS) * 100,
-        lane: laneOf.get(r)!,
-        laneCount,
-        isFirst: r.isFirst,
-        isLast: r.isLast,
+      const pieces = piecesByRaw.get(r)!;
+      pieces.forEach((p, idx) => {
+        out.push({
+          blockId: r.blockId,
+          rowIndex: r.rowIndex,
+          leftPct: (p.qStart / QUARTERS) * 100,
+          widthPct: ((p.qEnd - p.qStart) / QUARTERS) * 100,
+          lane: p.lane,
+          laneCount: p.laneCount,
+          isFirst: r.isFirst && idx === 0,
+          isLast: r.isLast && idx === pieces.length - 1,
+        });
       });
     }
   }
@@ -102,24 +130,64 @@ export function mergesRows(above: Segment | undefined, below: Segment | undefine
  * consecutive full-height rows covering the same quarters merge into one, the rest
  * stand alone. Returns null when the block has no segments on the sheet.
  */
-export function labelBox(segments: Segment[], rowH: number): Rect | null {
-  const ordered = [...segments].sort((a, z) => a.rowIndex - z.rowIndex);
+export interface LabelRect extends Rect {
+  isPrimary: boolean;
+}
+
+export function labelBoxes(segments: Segment[], rowH: number): LabelRect[] {
+  // Collapse horizontally split pieces within the same row to their largest piece
+  // so stepped partial-overlap blocks get one label in that row, not duplicate labels.
+  const byRow = new Map<number, Segment[]>();
+  for (const s of segments) {
+    const arr = byRow.get(s.rowIndex);
+    if (arr) arr.push(s);
+    else byRow.set(s.rowIndex, [s]);
+  }
+  const perRowBest: Segment[] = [];
+  for (const rowSegs of [...byRow.entries()].sort((a, z) => a[0] - z[0]).map(([, v]) => v)) {
+    const sorted = [...rowSegs].sort((a, z) => a.leftPct - z.leftPct);
+    let best = sorted[0];
+    let bestArea = best.widthPct * (rowH / best.laneCount);
+    for (let i = 1; i < sorted.length; i++) {
+      const area = sorted[i].widthPct * (rowH / sorted[i].laneCount);
+      if (area > bestArea) {
+        best = sorted[i];
+        bestArea = area;
+      }
+    }
+    perRowBest.push(best);
+  }
+
   const rects: Rect[] = [];
-  ordered.forEach((s, i) => {
+  perRowBest.forEach((s, i) => {
     const h = rowH / s.laneCount;
     const top = s.rowIndex * rowH + s.lane * h;
     const last = rects[rects.length - 1];
-    if (mergesRows(ordered[i - 1], s)) last.height = top + h - last.top;
+    if (mergesRows(perRowBest[i - 1], s)) last.height = top + h - last.top;
     else rects.push({ top, height: h, left: s.leftPct, width: s.widthPct });
   });
-  // Ties go to the earliest rectangle, so the label reads where the block starts.
-  return rects.reduce<Rect | null>(
-    (best, r) => (!best || r.width * r.height > best.width * best.height ? r : best), null);
+  if (rects.length === 0) return [];
+  // Ties go to the earliest rectangle, so the primary label reads where the block starts.
+  let bestIdx = 0;
+  for (let i = 1; i < rects.length; i++) {
+    if (rects[i].width * rects[i].height > rects[bestIdx].width * rects[bestIdx].height) {
+      bestIdx = i;
+    }
+  }
+  return rects.map((r, i) => ({ ...r, isPrimary: i === bestIdx }));
+}
+
+export function labelBox(segments: Segment[], rowH: number): Rect | null {
+  const boxes = labelBoxes(segments, rowH);
+  const primary = boxes.find((b) => b.isPrimary);
+  if (!primary) return null;
+  const { top, height, left, width } = primary;
+  return { top, height, left, width };
 }
 
 /**
- * Map a pointer position over the grid's cells area to a 15-minute-snapped absolute
- * minute: the row gives the hour, the x-fraction gives the quarter within that hour.
+ * Map a pointer position over the grid's cells area to a half-quarter (7.5-minute)
+ * snapped absolute minute: the row gives the hour, the x-fraction the slot within it.
  */
 export function minutesFromPoint(
   x: number,
@@ -133,6 +201,6 @@ export function minutesFromPoint(
   const rowIndex = clamp(Math.floor((y - rect.top) / rowH), 0, rows - 1);
   const hour = startHour + rowIndex;
   const frac = clamp((x - rect.left) / rect.width, 0, 0.999999);
-  const minuteInHour = Math.floor((frac * 60) / 15) * 15;
+  const minuteInHour = Math.floor((frac * 60) / SNAP) * SNAP;
   return hour * 60 + minuteInHour;
 }

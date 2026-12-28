@@ -5,11 +5,16 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
-    // Must stay 'localhost' (not 127.0.0.1): the app keeps the Todoist token,
-    // Google OAuth connection, and all data in localStorage, which is scoped per
-    // origin. Google OAuth is also registered for the http://localhost:5173 origin.
+    // Must stay 'localhost' (not 127.0.0.1): Google OAuth redirect URI and
+    // legacy localStorage migration are scoped to http://localhost:5173.
     host: 'localhost',
     port: 5173,
     strictPort: true,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3001',
+        changeOrigin: false,
+      },
+    },
   },
 })

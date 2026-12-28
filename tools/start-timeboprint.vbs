@@ -1,4 +1,5 @@
-' Launches start-timeboprint.ps1 with no visible window.
-' Run by the "TimeboPrintServer" scheduled task at logon.
+Set fso = CreateObject("Scripting.FileSystemObject")
+scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
+psScript = fso.BuildPath(scriptDir, "start-timeboprint.ps1")
 Set sh = CreateObject("WScript.Shell")
-sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""C:\Users\filip\Desktop\Repositories\TimeboPrint\tools\start-timeboprint.ps1""", 0, False
+sh.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & psScript & """", 0, False

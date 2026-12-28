@@ -1,0 +1,657 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { todayISOInZone } from '../shared/date.ts';
+import type { BootstrapResponse, DayDoc, Settings } from '../shared/types.ts';
+import { buildGoogleAuthUrl, exchangeCodeForTokens, GoogleAuthError } from './googleAuth.ts';
+import {
+  BookError,
+  fetchProxiedBookCover,
+  saveBookCover,
+  searchBooks,
+  serveBookCover,
+} from './books.ts';
+import { fetchGoogleCalendarDay, listGoogleCalendars } from './googleCalendar.ts';
+import {
+  authenticateOnAir,
+  fetchOnAirDay,
+  OnAirError,
+  serveOnAirImage,
+} from './onAir.ts';
+import { createFileStore, type FileStore, type LegacyLocalStoragePayload } from './store.ts';
+import {
+  fetchTmdbMovieDetails,
+  fetchTmdbShowDetails,
+  resolveAiringWeeklyInfo,
+  resolveTvDay,
+  searchTmdbMovies,
+  searchTmdbTv,
+  serveTmdbPoster,
+  TmdbError,
+} from './tmdb.ts';
+import {
+  closeTaskInTodoist,
+  createTaskInTodoist,
+  deleteTaskInTodoist,
+  fetchTodoistUserId,
+  syncTodoist,
+  TodoistError,
+  updateTaskScheduleInTodoist,
+} from './todoist.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_ROOT = path.resolve(__dirname, '..');
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.ico': 'image/x-icon',
+};
+
+function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+function sendRedirect(res: http.ServerResponse, location: string): void {
+  res.writeHead(302, { Location: location });
+  res.end();
+}
+
+async function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw) return {} as T;
+  return JSON.parse(raw) as T;
+}
+
+function resolveOrigin(req: http.IncomingMessage): string {
+  const host = req.headers.host || 'localhost:5173';
+  const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  return `${proto}://${host}`;
+}
+
+async function serveStatic(res: http.ServerResponse, distDir: string, urlPath: string): Promise<boolean> {
+  if (!fs.existsSync(distDir)) return false;
+  const safePath = path.normalize(urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, ''));
+  const candidate = path.resolve(distDir, safePath);
+  if (!candidate.startsWith(path.resolve(distDir))) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return true;
+  }
+
+  let target = candidate;
+  try {
+    const stat = await fsp.stat(target);
+    if (stat.isDirectory()) target = path.join(target, 'index.html');
+  } catch {
+    target = path.join(distDir, 'index.html');
+  }
+
+  try {
+    const data = await fsp.readFile(target);
+    const ext = path.extname(target).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream' });
+    res.end(data);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createAppServer(opts?: { dataDir?: string; distDir?: string }): http.Server {
+  const dataDir = opts?.dataDir ?? process.env.TIMEBOPRINT_DATA_DIR ?? path.join(APP_ROOT, 'data');
+  const distDir = opts?.distDir ?? path.join(APP_ROOT, 'dist');
+  const store: FileStore = createFileStore(dataDir);
+  const pendingOAuthStates = new Map<string, { redirectUri: string; returnOrigin: string; createdAt: number }>();
+
+  const server = http.createServer(async (req, res) => {
+    const method = req.method || 'GET';
+    const baseOrigin = resolveOrigin(req);
+    const url = new URL(req.url || '/', baseOrigin);
+    const pathname = url.pathname;
+    const redirectUri = `${baseOrigin}/api/auth/google/callback`;
+
+    try {
+      if (pathname === '/api/health' && method === 'GET') {
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (pathname === '/api/bootstrap' && method === 'GET') {
+        const date = url.searchParams.get('date') || todayISOInZone();
+        const [settings, secretsStatus, day] = await Promise.all([
+          store.getSettings(),
+          store.getSecretsStatus(redirectUri),
+          store.getOrCreateDay(date),
+        ]);
+        const body: BootstrapResponse = { settings, secretsStatus, day };
+        sendJson(res, 200, body);
+        return;
+      }
+
+      const dayMatch = pathname.match(/^\/api\/day\/(\d{4}-\d{2}-\d{2})$/);
+      if (dayMatch) {
+        const date = dayMatch[1];
+        if (method === 'GET') {
+          const doc = await store.getOrCreateDay(date);
+          sendJson(res, 200, doc);
+          return;
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody<DayDoc>(req);
+          const saved = await store.saveDay({ ...body, date });
+          sendJson(res, 200, saved);
+          return;
+        }
+      }
+
+      if (pathname === '/api/settings' && method === 'PUT') {
+        const patch = await readJsonBody<Partial<Settings>>(req);
+        const saved = await store.saveSettings(patch);
+        sendJson(res, 200, saved);
+        return;
+      }
+
+      if (pathname === '/api/secrets' && method === 'PUT') {
+        const body = await readJsonBody<{
+          todoistToken?: string;
+          googleClientId?: string;
+          googleClientSecret?: string;
+          tmdbApiKey?: string;
+        }>(req);
+        const current = await store.getSecrets();
+        const patch: Record<string, string | number | undefined> = {};
+
+        if (body.tmdbApiKey !== undefined) {
+          patch.tmdbApiKey = body.tmdbApiKey.trim();
+        }
+
+        if (body.todoistToken !== undefined) {
+          const trimmed = body.todoistToken.trim();
+          patch.todoistToken = trimmed;
+          if (!trimmed) {
+            patch.detectedTodoistUserId = '';
+          } else if (trimmed !== current.todoistToken || !current.detectedTodoistUserId) {
+            const uid = await fetchTodoistUserId(trimmed);
+            patch.detectedTodoistUserId = uid ?? '';
+          }
+        }
+        if (body.googleClientId !== undefined) {
+          const trimmed = body.googleClientId.trim();
+          patch.googleClientId = trimmed;
+          if (trimmed !== (current.googleClientId ?? '')) {
+            patch.googleRefreshToken = '';
+            patch.googleAccessToken = '';
+            patch.googleTokenExpiry = undefined;
+          }
+        }
+        if (body.googleClientSecret !== undefined) {
+          const trimmed = body.googleClientSecret.trim();
+          patch.googleClientSecret = trimmed;
+          if (trimmed !== (current.googleClientSecret ?? '')) {
+            patch.googleRefreshToken = '';
+            patch.googleAccessToken = '';
+            patch.googleTokenExpiry = undefined;
+          }
+        }
+
+        await store.saveSecrets(patch);
+        sendJson(res, 200, await store.getSecretsStatus(redirectUri));
+        return;
+      }
+
+      if (pathname === '/api/auth/google/start' && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if (!secrets.googleClientId || !secrets.googleClientSecret) {
+          sendRedirect(res, `${baseOrigin}/?google_error=${encodeURIComponent('Save Google OAuth Client ID and Secret in Settings first.')}`);
+          return;
+        }
+        const state = crypto.randomBytes(16).toString('hex');
+        pendingOAuthStates.set(state, { redirectUri, returnOrigin: baseOrigin, createdAt: Date.now() });
+        // Prune stale states older than 15 minutes
+        for (const [k, v] of pendingOAuthStates.entries()) {
+          if (Date.now() - v.createdAt > 15 * 60_000) pendingOAuthStates.delete(k);
+        }
+        const authUrl = buildGoogleAuthUrl({
+          clientId: secrets.googleClientId,
+          redirectUri,
+          state,
+        });
+        sendRedirect(res, authUrl);
+        return;
+      }
+
+      if (pathname === '/api/auth/google/callback' && method === 'GET') {
+        const errorParam = url.searchParams.get('error');
+        const state = url.searchParams.get('state') || '';
+        const code = url.searchParams.get('code');
+        const pending = pendingOAuthStates.get(state);
+        if (pending) pendingOAuthStates.delete(state);
+        const returnOrigin = pending?.returnOrigin ?? baseOrigin;
+
+        if (errorParam) {
+          sendRedirect(res, `${returnOrigin}/?google_error=${encodeURIComponent(`Google auth cancelled: ${errorParam}`)}`);
+          return;
+        }
+        if (!pending || !code) {
+          sendRedirect(res, `${returnOrigin}/?google_error=${encodeURIComponent('Invalid or expired Google OAuth callback state.')}`);
+          return;
+        }
+        const secrets = await store.getSecrets();
+        if (!secrets.googleClientId || !secrets.googleClientSecret) {
+          sendRedirect(res, `${returnOrigin}/?google_error=${encodeURIComponent('Google OAuth credentials missing.')}`);
+          return;
+        }
+        try {
+          await exchangeCodeForTokens({
+            code,
+            clientId: secrets.googleClientId,
+            clientSecret: secrets.googleClientSecret,
+            redirectUri: pending.redirectUri,
+            store,
+          });
+          sendRedirect(res, `${returnOrigin}/?google=connected`);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Google token exchange failed.';
+          sendRedirect(res, `${returnOrigin}/?google_error=${encodeURIComponent(msg)}`);
+        }
+        return;
+      }
+
+      if (pathname === '/api/auth/google/disconnect' && method === 'POST') {
+        await store.saveSecrets({
+          googleRefreshToken: '',
+          googleAccessToken: '',
+          googleTokenExpiry: undefined,
+        });
+        sendJson(res, 200, await store.getSecretsStatus(redirectUri));
+        return;
+      }
+
+      if (pathname === '/api/calendar/calendars' && method === 'GET') {
+        const calendars = await listGoogleCalendars(store);
+        sendJson(res, 200, { calendars });
+        return;
+      }
+
+      if (pathname === '/api/calendar/day' && method === 'GET') {
+        const date = url.searchParams.get('date') || todayISOInZone();
+        const timeZone = url.searchParams.get('tz') || undefined;
+        const settings = await store.getSettings();
+        const result = await fetchGoogleCalendarDay(store, { date, timeZone, settings });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/todoist/sync' && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if (!secrets.todoistToken) {
+          sendJson(res, 400, { error: 'Todoist API token is not configured.' });
+          return;
+        }
+        const timeZone = url.searchParams.get('tz') || undefined;
+        const settings = await store.getSettings();
+        const result = await syncTodoist(secrets.todoistToken, {
+          timeZone,
+          settings,
+          cachedUserId: secrets.detectedTodoistUserId,
+        });
+        if (result.detectedUserId && result.detectedUserId !== secrets.detectedTodoistUserId) {
+          await store.saveSecrets({ detectedTodoistUserId: result.detectedUserId });
+        }
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/todoist/tasks' && method === 'POST') {
+        const secrets = await store.getSecrets();
+        if (!secrets.todoistToken) {
+          sendJson(res, 400, { error: 'Todoist API token is not configured.' });
+          return;
+        }
+        const body = await readJsonBody<{
+          content: string;
+          projectId?: string;
+          priority?: 1 | 2 | 3 | 4;
+          date: string;
+          startMin: number;
+          durationMin: number;
+          timeZone?: string;
+        }>(req);
+        const task = await createTaskInTodoist(secrets.todoistToken, body);
+        sendJson(res, 200, { task });
+        return;
+      }
+
+      const scheduleMatch = pathname.match(/^\/api\/todoist\/tasks\/([^/]+)\/schedule$/);
+      if (scheduleMatch && method === 'POST') {
+        const secrets = await store.getSecrets();
+        if (!secrets.todoistToken) {
+          sendJson(res, 400, { error: 'Todoist API token is not configured.' });
+          return;
+        }
+        const taskId = decodeURIComponent(scheduleMatch[1]);
+        const body = await readJsonBody<{
+          action: 'schedule' | 'unschedule' | 'defer' | 'clear_due';
+          date?: string;
+          startMin?: number;
+          durationMin?: number;
+          isRecurring?: boolean;
+          timeZone?: string;
+        }>(req);
+        const result = await updateTaskScheduleInTodoist(secrets.todoistToken, taskId, body);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      const closeMatch = pathname.match(/^\/api\/todoist\/tasks\/([^/]+)\/close$/);
+      if (closeMatch && method === 'POST') {
+        const secrets = await store.getSecrets();
+        if (!secrets.todoistToken) {
+          sendJson(res, 400, { error: 'Todoist API token is not configured.' });
+          return;
+        }
+        const taskId = decodeURIComponent(closeMatch[1]);
+        await closeTaskInTodoist(secrets.todoistToken, taskId);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      const deleteMatch = pathname.match(/^\/api\/todoist\/tasks\/([^/]+)$/);
+      if (deleteMatch && method === 'DELETE') {
+        const secrets = await store.getSecrets();
+        if (!secrets.todoistToken) {
+          sendJson(res, 400, { error: 'Todoist API token is not configured.' });
+          return;
+        }
+        const taskId = decodeURIComponent(deleteMatch[1]);
+        await deleteTaskInTodoist(secrets.todoistToken, taskId);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (pathname === '/api/tmdb/movie/search' && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if (!secrets.tmdbApiKey) {
+          sendJson(res, 400, { error: 'TMDB API key is not configured.' });
+          return;
+        }
+        const query = url.searchParams.get('q') || '';
+        const lang = url.searchParams.get('lang') || undefined;
+        const results = await searchTmdbMovies(secrets.tmdbApiKey, query, lang);
+        sendJson(res, 200, { results });
+        return;
+      }
+
+      const tmdbMovieMatch = pathname.match(/^\/api\/tmdb\/movie\/(\d+)$/);
+      if (tmdbMovieMatch && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if (!secrets.tmdbApiKey) {
+          sendJson(res, 400, { error: 'TMDB API key is not configured.' });
+          return;
+        }
+        const tmdbId = Number(tmdbMovieMatch[1]);
+        const lang = url.searchParams.get('lang') || undefined;
+        const movie = await fetchTmdbMovieDetails(secrets.tmdbApiKey, tmdbId, lang);
+        sendJson(res, 200, { movie });
+        return;
+      }
+
+      if (pathname === '/api/tmdb/search' && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if (!secrets.tmdbApiKey) {
+          sendJson(res, 400, { error: 'TMDB API key is not configured.' });
+          return;
+        }
+        const query = url.searchParams.get('q') || '';
+        const lang = url.searchParams.get('lang') || undefined;
+        const results = await searchTmdbTv(secrets.tmdbApiKey, query, lang);
+        sendJson(res, 200, { results });
+        return;
+      }
+
+      const tmdbShowMatch = pathname.match(/^\/api\/tmdb\/show\/(\d+)$/);
+      if (tmdbShowMatch && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if (!secrets.tmdbApiKey) {
+          sendJson(res, 400, { error: 'TMDB API key is not configured.' });
+          return;
+        }
+        const tmdbId = Number(tmdbShowMatch[1]);
+        const lang = url.searchParams.get('lang') || undefined;
+        const show = await fetchTmdbShowDetails(secrets.tmdbApiKey, tmdbId, lang);
+        sendJson(res, 200, { show });
+        return;
+      }
+
+      if (pathname === '/api/tv/day' && method === 'GET') {
+        const date = url.searchParams.get('date') || todayISOInZone();
+        const [settings, secrets] = await Promise.all([store.getSettings(), store.getSecrets()]);
+        const result = await resolveTvDay(
+          secrets.tmdbApiKey,
+          date,
+          settings.tvShows ?? [],
+          settings.tvTitleLanguage ?? 'en',
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/tv/weekly' && method === 'GET') {
+        const date = url.searchParams.get('date') || todayISOInZone();
+        const [settings, secrets] = await Promise.all([store.getSettings(), store.getSecrets()]);
+        const result = await resolveAiringWeeklyInfo(
+          secrets.tmdbApiKey,
+          settings.tvShows ?? [],
+          date,
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/tmdb/poster' && method === 'GET') {
+        const rawPath = url.searchParams.get('path') || '';
+        const { buffer, contentType } = await serveTmdbPoster(dataDir, rawPath);
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=604800',
+        });
+        res.end(buffer);
+        return;
+      }
+
+      if (pathname === '/api/onair/connect' && method === 'POST') {
+        const body = await readJsonBody<{
+          serverUrl?: string;
+          username?: string;
+          password?: string;
+          accessToken?: string;
+        }>(req);
+        const auth = await authenticateOnAir({
+          serverUrl: body.serverUrl ?? '',
+          username: body.username,
+          password: body.password,
+          accessToken: body.accessToken,
+        });
+        await store.saveSecrets({
+          onAirServerUrl: auth.serverUrl,
+          onAirAccessToken: auth.accessToken,
+          onAirUserId: auth.userId,
+          onAirUsername: auth.username,
+        });
+        sendJson(res, 200, {
+          secretsStatus: await store.getSecretsStatus(redirectUri),
+          pluginVersion: auth.pluginVersion,
+        });
+        return;
+      }
+
+      if (pathname === '/api/onair/disconnect' && method === 'POST') {
+        await store.saveSecrets({
+          onAirServerUrl: '',
+          onAirAccessToken: '',
+          onAirUserId: '',
+          onAirUsername: '',
+        });
+        sendJson(res, 200, await store.getSecretsStatus(redirectUri));
+        return;
+      }
+
+      if (pathname === '/api/onair/day' && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if (!secrets.onAirServerUrl || !secrets.onAirAccessToken) {
+          sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
+          return;
+        }
+        const date = url.searchParams.get('date') || todayISOInZone();
+        const tzRaw = Number(url.searchParams.get('tzOffset'));
+        const tzOffset = Number.isFinite(tzRaw) ? tzRaw : 0;
+        const result = await fetchOnAirDay(secrets.onAirServerUrl, secrets.onAirAccessToken, date, tzOffset);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/onair/image' && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if (!secrets.onAirServerUrl || !secrets.onAirAccessToken) {
+          sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
+          return;
+        }
+        const itemId = url.searchParams.get('itemId') || '';
+        const tag = url.searchParams.get('tag');
+        const { buffer, contentType } = await serveOnAirImage(
+          dataDir,
+          secrets.onAirServerUrl,
+          secrets.onAirAccessToken,
+          itemId,
+          tag,
+        );
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=604800',
+        });
+        res.end(buffer);
+        return;
+      }
+
+      if (pathname === '/api/books/search' && method === 'GET') {
+        const query = url.searchParams.get('q') || '';
+        const results = await searchBooks(query);
+        sendJson(res, 200, { results });
+        return;
+      }
+
+      if (pathname === '/api/books/proxy-cover' && method === 'GET') {
+        const rawUrl = url.searchParams.get('url') || '';
+        const { buffer, contentType } = await fetchProxiedBookCover(rawUrl);
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=86400',
+        });
+        res.end(buffer);
+        return;
+      }
+
+      if (pathname === '/api/books/cover' && method === 'POST') {
+        const body = await readJsonBody<{ sourceUrl?: string; dataUrl?: string }>(req);
+        const saved = await saveBookCover(dataDir, body);
+        sendJson(res, 200, saved);
+        return;
+      }
+
+      const bookCoverMatch = pathname.match(/^\/api\/books\/cover\/([^/]+)$/);
+      if (bookCoverMatch && method === 'GET') {
+        const filename = decodeURIComponent(bookCoverMatch[1]);
+        const { buffer, contentType } = await serveBookCover(dataDir, filename);
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=604800',
+        });
+        res.end(buffer);
+        return;
+      }
+
+      if (pathname === '/api/skeleton/roll-forward' && method === 'POST') {
+        const body = await readJsonBody<{ fromDate?: string }>(req);
+        const fromDate = body.fromDate || todayISOInZone();
+        const result = await store.rollForwardSkeleton(fromDate);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/backup/export' && method === 'GET') {
+        const backup = await store.exportBackup();
+        sendJson(res, 200, backup);
+        return;
+      }
+
+      if (pathname === '/api/backup/import' && method === 'POST') {
+        const payload = await readJsonBody<unknown>(req);
+        const result = await store.importBackup(payload);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/migrate-legacy' && method === 'POST') {
+        const payload = await readJsonBody<LegacyLocalStoragePayload>(req);
+        const result = await store.importLegacyLocalStorage(payload);
+        const [settings, secretsStatus] = await Promise.all([
+          store.getSettings(),
+          store.getSecretsStatus(redirectUri),
+        ]);
+        sendJson(res, 200, { ...result, settings, secretsStatus });
+        return;
+      }
+
+      if (!pathname.startsWith('/api/') && method === 'GET') {
+        const served = await serveStatic(res, distDir, pathname);
+        if (served) return;
+      }
+
+      sendJson(res, 404, { error: `Not found: ${method} ${pathname}` });
+    } catch (err) {
+      if (
+        err instanceof GoogleAuthError
+        || err instanceof TodoistError
+        || err instanceof TmdbError
+        || err instanceof BookError
+        || err instanceof OnAirError
+      ) {
+        sendJson(res, err.status || 400, { error: err.message });
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Internal server error';
+      sendJson(res, 500, { error: message });
+    }
+  });
+
+  return server;
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  const distDir = path.join(APP_ROOT, 'dist');
+  const defaultPort = fs.existsSync(distDir) ? 5173 : 3001;
+  const port = Number(process.env.PORT) || defaultPort;
+  const host = process.env.HOST || 'localhost';
+  const server = createAppServer({ distDir });
+  server.listen(port, host, () => {
+    console.log(`TimeboPrint companion server listening on http://${host}:${port}`);
+  });
+}

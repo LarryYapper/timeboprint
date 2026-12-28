@@ -1,12 +1,21 @@
-# Brainstorm/visual-companion scratch (not source)
+# Brainstorm / local AI scratch (not source)
 .superpowers/
+.claude/
 
 # Node (belt-and-suspenders; the Vite app also has its own .gitignore)
 node_modules/
 timeboprint/node_modules/
 
-# Build output
+# Build & packaging outputs
+dist/
 timeboprint/dist/
+timeboprint/server.log
+desktop/**/bin/
+desktop/**/obj/
+
+# Local companion server runtime data (tokens, settings, days, cached posters)
+timeboprint/data/
+data/
 
 # OS / editor cruft
 desktop.ini
