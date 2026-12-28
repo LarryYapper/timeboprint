@@ -496,6 +496,11 @@ const cs = {
   onAirExplainerTitle: 'Co je On Air for Jellyfin?',
   onAirExplainerDesc: 'Bezplatný plugin pro váš Jellyfin server, který plánuje seriály a filmy na jednotlivé dny v týdnu. TimeboPrint si z něj automaticky stahuje dnešní plakáty, čísla epizod a délky — nemusíte spravovat rozvrh na dvou místech.',
   onAirDownloadLink: 'Stáhnout On Air z GitHubu ↗',
+
+  // Undo toast & clearable search
+  undoDeleted: (label: string) => `Blok „${label}“ odstraněn`,
+  undoBtn: 'Zpět',
+  clearSearchAria: 'Vymazat hledání',
 };
 
 const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
@@ -942,6 +947,11 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   onAirExplainerTitle: 'What is On Air for Jellyfin?',
   onAirExplainerDesc: 'A free Jellyfin server plugin for intentional weekly TV & movie watch planning. TimeboPrint automatically pulls today’s posters, episode codes, and runtimes from it — one schedule, zero duplication.',
   onAirDownloadLink: 'Download On Air on GitHub ↗',
+
+  // Undo toast & clearable search
+  undoDeleted: (label: string) => `Removed “${label}”`,
+  undoBtn: 'Undo',
+  clearSearchAria: 'Clear search',
 };
 
 export type Messages = typeof cs;
