@@ -264,13 +264,7 @@ public sealed class MainForm : Form
 
     private async Task<string> EnsureServerAsync()
     {
-        // Reuse an already-running TimeboPrint server on 5173 if healthy
-        if (await IsHealthyAsync("http://localhost:5173/api/health"))
-        {
-            _serverPort = 5173;
-            return "http://localhost:5173";
-        }
-
+        // Always start and own our bundled companion server (prefer 5173 for Google OAuth redirect parity)
         _serverPort = IsPortAvailable(5173) ? 5173 : GetFreeTcpPort();
         var baseDir = AppContext.BaseDirectory;
         var bundledNode = Path.Combine(baseDir, "runtime", "node.exe");
@@ -312,6 +306,7 @@ public sealed class MainForm : Form
         psi.Environment["PORT"] = _serverPort.ToString();
         psi.Environment["HOST"] = "localhost";
         psi.Environment["TIMEBOPRINT_DATA_DIR"] = dataDir;
+        psi.Environment["TIMEBOPRINT_APP_VERSION"] = UpdateService.GetCurrentAppVersion();
 
         _serverProcess = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start TimeboPrint local server process.");
