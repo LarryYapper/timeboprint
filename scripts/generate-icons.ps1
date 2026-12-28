@@ -1,5 +1,5 @@
-# Generates high-DPI PNG icons and multi-resolution Windows .ico for TimeboPrint
-# matching timeboprint/public/favicon.svg (Swiss Editorial Timebox Grid).
+# Generates simplified high-DPI PNG icons and multi-resolution Windows .ico for TimeboPrint
+# matching timeboprint/public/favicon.svg (clean Swiss Bauhaus timebox mark).
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -34,92 +34,24 @@ function Render-IconBitmap([int]$size) {
 
     $s = $size / 512.0
 
-    $ink = [System.Drawing.ColorTranslator]::FromHtml('#18181b')
-    $white = [System.Drawing.Color]::White
-    $gutter = [System.Drawing.ColorTranslator]::FromHtml('#f4f4f5')
-    $rule = [System.Drawing.ColorTranslator]::FromHtml('#d4d4d8')
-    $tick = [System.Drawing.ColorTranslator]::FromHtml('#71717a')
-    $coral = [System.Drawing.ColorTranslator]::FromHtml('#dc584c')
-    $ochre = [System.Drawing.ColorTranslator]::FromHtml('#e49b3b')
-    $teal = [System.Drawing.ColorTranslator]::FromHtml('#1f8a8c')
-    $cobalt = [System.Drawing.ColorTranslator]::FromHtml('#2e6fd4')
-    $rose = [System.Drawing.ColorTranslator]::FromHtml('#e11d48')
+    $bInk   = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#141311'))
+    $bPaper = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#faf8f4'))
+    $bCoral = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#e05a47'))
+    $bOchre = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#e5a037'))
+    $bTeal  = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#1e8485'))
 
-    $bInk = New-Object System.Drawing.SolidBrush($ink)
-    $bWhite = New-Object System.Drawing.SolidBrush($white)
-    $bGutter = New-Object System.Drawing.SolidBrush($gutter)
-    $bTick = New-Object System.Drawing.SolidBrush($tick)
-    $bCoral = New-Object System.Drawing.SolidBrush($coral)
-    $bOchre = New-Object System.Drawing.SolidBrush($ochre)
-    $bTeal = New-Object System.Drawing.SolidBrush($teal)
-    $bCobalt = New-Object System.Drawing.SolidBrush($cobalt)
-    $bRose = New-Object System.Drawing.SolidBrush($rose)
+    $outer = New-RoundedRectPath (20 * $s) (20 * $s) (472 * $s) (472 * $s) (112 * $s)
+    $g.FillPath($bInk, $outer); $outer.Dispose()
 
-    # Outer ink rounded square
-    $outerPath = New-RoundedRectPath (16 * $s) (16 * $s) (480 * $s) (480 * $s) (104 * $s)
-    $g.FillPath($bInk, $outerPath)
-    $outerPath.Dispose()
+    $inner = New-RoundedRectPath (46 * $s) (46 * $s) (420 * $s) (420 * $s) (86 * $s)
+    $g.FillPath($bPaper, $inner); $inner.Dispose()
 
-    # Clip to inner paper card
-    $clipPath = New-RoundedRectPath (36 * $s) (36 * $s) (440 * $s) (440 * $s) (88 * $s)
-    $state = $g.Save()
-    $g.SetClip($clipPath)
+    $r1  = New-RoundedRectPath (92 * $s)  (100 * $s) (328 * $s) (86 * $s) (22 * $s); $g.FillPath($bCoral, $r1); $r1.Dispose()
+    $r2a = New-RoundedRectPath (92 * $s)  (213 * $s) (176 * $s) (86 * $s) (22 * $s); $g.FillPath($bOchre, $r2a); $r2a.Dispose()
+    $r2b = New-RoundedRectPath (292 * $s) (213 * $s) (128 * $s) (86 * $s) (22 * $s); $g.FillPath($bTeal, $r2b); $r2b.Dispose()
+    $r3  = New-RoundedRectPath (92 * $s)  (326 * $s) (236 * $s) (86 * $s) (22 * $s); $g.FillPath($bInk, $r3); $r3.Dispose()
 
-    $g.FillRectangle($bWhite, 36 * $s, 36 * $s, 440 * $s, 440 * $s)
-    $g.FillRectangle($bGutter, 36 * $s, 116 * $s, 92 * $s, 360 * $s)
-
-    # Masthead bar + mini barcode ticks
-    $p = New-RoundedRectPath (64 * $s) (64 * $s) (144 * $s) (24 * $s) (5 * $s); $g.FillPath($bInk, $p); $p.Dispose()
-    $g.FillRectangle($bInk, 356 * $s, 64 * $s, 16 * $s, 24 * $s)
-    $g.FillRectangle($bInk, 380 * $s, 64 * $s, 8 * $s, 24 * $s)
-    $g.FillRectangle($bInk, 396 * $s, 64 * $s, 22 * $s, 24 * $s)
-    $g.FillRectangle($bInk, 426 * $s, 64 * $s, 10 * $s, 24 * $s)
-
-    # Grid lines
-    $penInkH = New-Object System.Drawing.Pen($ink, [Math]::Max(1.0, 10 * $s))
-    $penInkV = New-Object System.Drawing.Pen($ink, [Math]::Max(1.0, 8 * $s))
-    $penRule = New-Object System.Drawing.Pen($rule, [Math]::Max(1.0, 6 * $s))
-    $g.DrawLine($penInkH, 36 * $s, 116 * $s, 476 * $s, 116 * $s)
-    $g.DrawLine($penInkV, 128 * $s, 116 * $s, 128 * $s, 476 * $s)
-    $g.DrawLine($penRule, 36 * $s, 224 * $s, 476 * $s, 224 * $s)
-    $g.DrawLine($penRule, 36 * $s, 332 * $s, 476 * $s, 332 * $s)
-    $g.DrawLine($penRule, 36 * $s, 436 * $s, 476 * $s, 436 * $s)
-
-    # Hour gutter ticks (skip at tiny <= 20px sizes for crispness)
-    if ($size -ge 24) {
-        foreach ($ty in @(158, 266, 374)) {
-            $tp = New-RoundedRectPath (60 * $s) ($ty * $s) (44 * $s) (14 * $s) (4 * $s)
-            $g.FillPath($bTick, $tp); $tp.Dispose()
-        }
-    }
-
-    # Timeboxes
-    $r1 = New-RoundedRectPath (148 * $s) (134 * $s) (308 * $s) (72 * $s) (14 * $s); $g.FillPath($bCoral, $r1); $r1.Dispose()
-    $r2a = New-RoundedRectPath (148 * $s) (242 * $s) (152 * $s) (72 * $s) (14 * $s); $g.FillPath($bOchre, $r2a); $r2a.Dispose()
-    $r2b = New-RoundedRectPath (316 * $s) (242 * $s) (140 * $s) (72 * $s) (14 * $s); $g.FillPath($bTeal, $r2b); $r2b.Dispose()
-    $r3 = New-RoundedRectPath (148 * $s) (350 * $s) (236 * $s) (72 * $s) (14 * $s); $g.FillPath($bCobalt, $r3); $r3.Dispose()
-
-    # Now indicator
-    if ($size -ge 32) {
-        $penRose = New-Object System.Drawing.Pen($rose, [Math]::Max(1.5, 8 * $s))
-        $penRose.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-        $penRose.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-        $g.DrawLine($penRose, 308 * $s, 232 * $s, 308 * $s, 432 * $s)
-        $penRose.Dispose()
-
-        $dotR = 14 * $s
-        $g.FillEllipse($bRose, 308 * $s - $dotR, 232 * $s - $dotR, $dotR * 2, $dotR * 2)
-        $penDotW = New-Object System.Drawing.Pen($white, [Math]::Max(1.0, 5 * $s))
-        $g.DrawEllipse($penDotW, 308 * $s - $dotR, 232 * $s - $dotR, $dotR * 2, $dotR * 2)
-        $penDotW.Dispose()
-    }
-
-    $g.Restore($state)
-    $clipPath.Dispose()
-
-    $penInkH.Dispose(); $penInkV.Dispose(); $penRule.Dispose()
-    $bInk.Dispose(); $bWhite.Dispose(); $bGutter.Dispose(); $bTick.Dispose()
-    $bCoral.Dispose(); $bOchre.Dispose(); $bTeal.Dispose(); $bCobalt.Dispose(); $bRose.Dispose()
+    $bInk.Dispose(); $bPaper.Dispose(); $bCoral.Dispose(); $bOchre.Dispose(); $bTeal.Dispose()
     $g.Dispose()
     return $bmp
 }
@@ -137,7 +69,6 @@ function Write-MultiResIco([int[]]$sizes, [string]$outPath) {
 
     $fs = [System.IO.File]::Create($outPath)
     $bw = New-Object System.IO.BinaryWriter($fs)
-    # ICONDIR header
     $bw.Write([UInt16]0)
     $bw.Write([UInt16]1)
     $bw.Write([UInt16]$pngBlobs.Count)
@@ -176,4 +107,4 @@ $bmp180.Save((Join-Path $publicDir 'apple-touch-icon.png'), [System.Drawing.Imag
 $bmp180.Dispose()
 
 Write-MultiResIco @(16, 24, 32, 48, 64, 128, 256) (Join-Path $icoDir 'timeboprint.ico')
-Write-Output 'Icons generated successfully.'
+Write-Output 'Simplified icons generated successfully.'
