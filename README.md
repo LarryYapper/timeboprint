@@ -63,6 +63,15 @@ Open `http://localhost:5173`. Persistent data is mounted at `./data`.
 
 ---
 
+## Architecture & Privacy
+
+- **100% Local-First Storage**: All planner days (`days/YYYY-MM-DD.json`), settings (`settings.json`), and credentials (`secrets.json`) live strictly on your machine (`./data` for Web/Docker, `%LOCALAPPDATA%\TimeboPrint\data` on Windows Desktop).
+- **Zero Telemetry & Zero Cloud Relay**: TimeboPrint never phones home, never collects analytics, and talks directly from your local companion server to Google Calendar, Todoist, TMDB, or your own Jellyfin On Air instance.
+- **Zero-Dependency Companion Server**: The Node.js 24 backend (`timeboprint/server/`) uses only Node built-ins (`node:http`, `node:fs`, `node:crypto`, native `fetch`) with zero third-party runtime npm dependencies.
+- **Tested Core**: Scheduling, layout, print-fit, wake-up replanning, wellbeing analysis, On Air local/remote failover, and UI flows are backed by **43+ automated Vitest test suites (209+ tests)**.
+
+---
+
 ## Development
 
 ```bash

@@ -7,38 +7,41 @@
   --fs-micro: 10.5px;
   --tracking-caps: 0.12em;
 
-  /* Swiss Minimalist palette: pure white paper, cool neutral studio desk, crisp black ink */
-  --ink: #111111;
-  --ink-2: #52525b;
-  --ink-3: #a1a1aa;
+  /* Warm Swiss Editorial Light: pure white paper on warm neutral studio desk, crisp ink */
+  --ink: #141311;
+  --ink-2: #57534e;
+  --ink-3: #a19b92;
   --paper: #ffffff;
-  --surface-subtle: #fafafa;
-  --desk: #f4f4f5;
-  --line: #e4e4e7;
-  --line-frame: #18181b;
-  --line-quarter: #f0f0f3;
+  --surface-subtle: #faf9f6;
+  --desk: #f3f1ec;
+  --line: #e5e2dc;
+  --line-frame: #181715;
+  --line-quarter: #efede8;
 
-  --accent: #18181b;
+  --accent: #181715;
   --accent-contrast: #ffffff;
+  --accent-signature: #e05a47;
   --radius: 4px;
-  --shadow-sheet: 0 1px 4px rgba(0, 0, 0, 0.07), 0 8px 24px rgba(0, 0, 0, 0.04);
+  --shadow-sheet: 0 1px 4px rgba(20, 19, 17, 0.06), 0 8px 24px rgba(20, 19, 17, 0.04);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ink: #f4f4f5;
-  --ink-2: #a1a1aa;
-  --ink-3: #71717a;
-  --paper: #16161a;
-  --surface-subtle: #1e1e24;
-  --desk: #0c0c0f;
-  --line: #27272f;
-  --line-frame: #52525b;
-  --line-quarter: #222229;
+  /* Warm Obsidian / Broadcast Studio Dark — tactile charcoal surfaces, warm ivory ink */
+  --ink: #f4f0e6;
+  --ink-2: #b5afa4;
+  --ink-3: #7d776d;
+  --paper: #1a1917;
+  --surface-subtle: #22201d;
+  --desk: #141311;
+  --line: rgba(244, 240, 230, 0.11);
+  --line-frame: rgba(244, 240, 230, 0.28);
+  --line-quarter: rgba(244, 240, 230, 0.06);
 
-  --accent: #f4f4f5;
-  --accent-contrast: #111111;
-  --shadow-sheet: 0 2px 8px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.35);
+  --accent: #f4f0e6;
+  --accent-contrast: #141311;
+  --accent-signature: #e05a47;
+  --shadow-sheet: 0 2px 10px rgba(0, 0, 0, 0.45), 0 14px 36px rgba(0, 0, 0, 0.35);
 }
 
 @media print {

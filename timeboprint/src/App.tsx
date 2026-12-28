@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { todayISOInZone } from '../shared/date.ts';
 import { usePlanner } from './store/usePlanner';
 import { Planner } from './ui/Planner';
@@ -9,6 +9,7 @@ import { CreateBlockDialog } from './ui/CreateBlockDialog';
 import { MoviesDialog } from './ui/MoviesDialog';
 import { SetupWizardDialog } from './ui/SetupWizardDialog';
 import { TvShowsDialog } from './ui/TvShowsDialog';
+import { UndoToast } from './ui/UndoToast';
 import { UpdateBanner } from './ui/UpdateBanner';
 
 export default function App() {
@@ -21,6 +22,9 @@ export default function App() {
   const theme = usePlanner((s) => s.settings.theme ?? 'light');
   const selectedId = usePlanner((s) => s.selectedId);
   const remove = usePlanner((s) => s.remove);
+  const undoLastDelete = usePlanner((s) => s.undoLastDelete);
+  const openDate = usePlanner((s) => s.openDate);
+  const lastLocalDateRef = useRef(todayISOInZone());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [booksDialogOpen, setBooksDialogOpen] = useState(false);
@@ -87,8 +91,38 @@ export default function App() {
     return () => clearInterval(timer);
   }, [googleConnected, syncCalendar]);
 
+  // Day-rollover & focus auto-refresh (handles overnight open windows)
+  useEffect(() => {
+    const checkRollover = () => {
+      const currentToday = todayISOInZone();
+      if (currentToday !== lastLocalDateRef.current) {
+        lastLocalDateRef.current = currentToday;
+        void openDate(currentToday);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkRollover();
+    };
+    window.addEventListener('focus', checkRollover);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = setInterval(checkRollover, 60_000);
+    return () => {
+      window.removeEventListener('focus', checkRollover);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(timer);
+    };
+  }, [openDate]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey
+          && !(e.target as HTMLElement).matches('input,textarea,select')) {
+        if (usePlanner.getState().undoToast) {
+          e.preventDefault();
+          undoLastDelete();
+          return;
+        }
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId
           && !(e.target as HTMLElement).matches('input,textarea,select')) {
         remove(selectedId);
@@ -96,7 +130,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedId, remove]);
+  }, [selectedId, remove, undoLastDelete]);
 
   return (
     <div>
@@ -156,6 +190,7 @@ export default function App() {
           {booksDialogOpen && <BooksDialog onClose={() => setBooksDialogOpen(false)} />}
           {tvDialogOpen && <TvShowsDialog onClose={() => setTvDialogOpen(false)} />}
           {moviesDialogOpen && <MoviesDialog onClose={() => setMoviesDialogOpen(false)} />}
+          <UndoToast />
         </>
       )}
     </div>

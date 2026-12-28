@@ -258,13 +258,25 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
       </div>
 
       <div className="sidebar__filters">
-        <input
-          className="input"
-          aria-label={t.searchPlaceholder}
-          placeholder={t.searchPlaceholder}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className="search-clear-wrap">
+          <input
+            className="input"
+            aria-label={t.searchPlaceholder}
+            placeholder={t.searchPlaceholder}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query && (
+            <button
+              type="button"
+              className="search-clear-btn"
+              aria-label={t.clearSearchAria}
+              onClick={() => setQuery('')}
+            >
+              ×
+            </button>
+          )}
+        </div>
         <ProjectSelect
           projects={projects}
           value={projectFilter}

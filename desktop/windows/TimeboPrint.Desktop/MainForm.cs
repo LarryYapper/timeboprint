@@ -14,9 +14,12 @@ public sealed class MainForm : Form
     private readonly WebView2 _webView;
     private readonly Label _statusLabel;
     private readonly UpdateService _updateService = new();
+    private readonly string _windowStatePath;
     private Process? _serverProcess;
     private int _serverPort = 5173;
     private bool _exiting;
+
+    private sealed record WindowStateDto(int Left, int Top, int Width, int Height, bool Maximized);
 
     public MainForm()
     {
@@ -25,7 +28,13 @@ public sealed class MainForm : Form
         Height = 840;
         MinimumSize = new Size(960, 600);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(244, 244, 245);
+        BackColor = Color.FromArgb(20, 19, 17);
+
+        _windowStatePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "TimeboPrint",
+            "window-state.json");
+        RestoreWindowBounds();
 
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "timeboprint.ico");
         if (File.Exists(iconPath))
@@ -54,7 +63,55 @@ public sealed class MainForm : Form
         Controls.Add(_statusLabel);
 
         Shown += async (_, _) => await InitializeAsync();
-        FormClosing += (_, _) => StopServer();
+        FormClosing += (_, _) =>
+        {
+            SaveWindowBounds();
+            StopServer();
+        };
+    }
+
+    private void RestoreWindowBounds()
+    {
+        try
+        {
+            if (!File.Exists(_windowStatePath)) return;
+            var state = JsonSerializer.Deserialize<WindowStateDto>(File.ReadAllText(_windowStatePath));
+            if (state is null || state.Width < MinimumSize.Width || state.Height < MinimumSize.Height) return;
+
+            var bounds = new Rectangle(state.Left, state.Top, state.Width, state.Height);
+            var onAnyScreen = Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(bounds));
+            if (onAnyScreen)
+            {
+                StartPosition = FormStartPosition.Manual;
+                Bounds = bounds;
+            }
+            if (state.Maximized)
+            {
+                WindowState = FormWindowState.Maximized;
+            }
+        }
+        catch
+        {
+            // Ignore corrupt/unreadable window-state.json
+        }
+    }
+
+    private void SaveWindowBounds()
+    {
+        try
+        {
+            var isMax = WindowState == FormWindowState.Maximized;
+            var rect = isMax ? RestoreBounds : Bounds;
+            if (rect.Width < MinimumSize.Width || rect.Height < MinimumSize.Height) return;
+            var dir = Path.GetDirectoryName(_windowStatePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var dto = new WindowStateDto(rect.Left, rect.Top, rect.Width, rect.Height, isMax);
+            File.WriteAllText(_windowStatePath, JsonSerializer.Serialize(dto));
+        }
+        catch
+        {
+            // Best-effort persistence
+        }
     }
 
     private async Task InitializeAsync()

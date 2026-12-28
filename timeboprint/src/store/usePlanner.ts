@@ -96,6 +96,7 @@ interface PlannerState {
   updateInfo: UpdateCheckResponse | null;
   checkingUpdate: boolean;
   updateDismissed: boolean;
+  undoToast: { label: string; date: string; block: Block; removedMovie?: DayMovieItem } | null;
   bannerError: string | null;
   warnings: string[];
   taskSyncStatus: Record<string, TaskSyncState>;
@@ -129,6 +130,8 @@ interface PlannerState {
   disconnectOnAir: () => Promise<void>;
   checkForUpdate: (force?: boolean) => Promise<void>;
   dismissUpdateBanner: () => void;
+  undoLastDelete: () => void;
+  dismissUndoToast: () => void;
   loadCalendarsList: () => Promise<void>;
 
   addManualBlock: (at: { startMin: number; durMin?: number }, label?: string) => void;
@@ -397,6 +400,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
     updateInfo: null,
     checkingUpdate: false,
     updateDismissed: false,
+    undoToast: null,
     bannerError: null,
     warnings: [],
     taskSyncStatus: {},
@@ -450,6 +454,16 @@ export const usePlanner = create<PlannerState>((set, get) => {
           jobs.push(get().syncTvDay(date));
         }
         await Promise.all(jobs);
+        // Quietly prefetch Tomorrow in the background for instant day switching
+        const tomorrow = addDaysISO(date, 1);
+        void api.getDay(tomorrow).catch(() => {});
+        if (res.secretsStatus.onAirConnected) {
+          void api.syncOnAirDay(tomorrow).then((oa) => {
+            set((s) => ({
+              onAirByDate: { ...s.onAirByDate, [tomorrow]: { shows: oa.shows, movies: oa.movies } },
+            }));
+          }).catch(() => {});
+        }
       } catch (e) {
         if (seq !== navSeq) return;
         set({ bannerError: e instanceof Error ? e.message : 'Failed to load planner.' });
@@ -489,6 +503,16 @@ export const usePlanner = create<PlannerState>((set, get) => {
           jobs.push(get().syncTvDay(date));
         }
         await Promise.all(jobs);
+        // Quietly prefetch Tomorrow in the background for instant day switching
+        const tomorrow = addDaysISO(date, 1);
+        void api.getDay(tomorrow).catch(() => {});
+        if (secretsStatus.onAirConnected && !get().onAirByDate[tomorrow]) {
+          void api.syncOnAirDay(tomorrow).then((oa) => {
+            set((s) => ({
+              onAirByDate: { ...s.onAirByDate, [tomorrow]: { shows: oa.shows, movies: oa.movies } },
+            }));
+          }).catch(() => {});
+        }
       } catch (e) {
         if (seq !== navSeq) return;
         set({ bannerError: e instanceof Error ? e.message : `Could not open ${date}.` });
@@ -682,6 +706,27 @@ export const usePlanner = create<PlannerState>((set, get) => {
     },
 
     dismissUpdateBanner: () => set({ updateDismissed: true }),
+
+    dismissUndoToast: () => set({ undoToast: null }),
+
+    undoLastDelete: () => {
+      const { undoToast, doc, settings } = get();
+      if (!undoToast || !doc || doc.date !== undoToast.date) {
+        set({ undoToast: null });
+        return;
+      }
+      let nextDoc = doc.blocks.some((b) => b.id === undoToast.block.id)
+        ? doc
+        : addBlock(doc, undoToast.block);
+      if (undoToast.removedMovie) {
+        const already = (nextDoc.movies ?? []).some((m) => m.id === undoToast.removedMovie!.id);
+        if (!already) {
+          nextDoc = { ...nextDoc, movies: [...(nextDoc.movies ?? []), undoToast.removedMovie] };
+        }
+      }
+      commitDoc(set, nextDoc, settings);
+      set({ undoToast: null, selectedId: undoToast.block.id });
+    },
 
     loadCalendarsList: async () => {
       const { secretsStatus } = get();
@@ -1138,17 +1183,29 @@ export const usePlanner = create<PlannerState>((set, get) => {
         return;
       }
       let nextDoc = deleteBlock(doc, id);
+      let removedMovie: DayMovieItem | undefined;
       if (target.sourceId?.startsWith('movie:')) {
-        const tmdbId = Number(target.sourceId.slice(6));
-        if (Number.isFinite(tmdbId) && nextDoc.movies?.length) {
-          nextDoc = {
-            ...nextDoc,
-            movies: nextDoc.movies.filter((m) => m.tmdbId !== tmdbId),
-          };
+        const movieKey = target.sourceId.slice(6);
+        const tmdbId = Number(movieKey);
+        if (nextDoc.movies?.length) {
+          removedMovie = nextDoc.movies.find((m) =>
+            movieKey.startsWith('onair:')
+              ? `onair:${m.onAirItemId}` === movieKey
+              : Number.isFinite(tmdbId) && m.tmdbId === tmdbId,
+          );
+          if (removedMovie) {
+            nextDoc = {
+              ...nextDoc,
+              movies: nextDoc.movies.filter((m) => m !== removedMovie),
+            };
+          }
         }
       }
       commitDoc(set, nextDoc, settings);
-      set({ selectedId: null });
+      set({
+        selectedId: null,
+        undoToast: { label: target.label, date: doc.date, block: target, removedMovie },
+      });
     },
 
     promoteBlockToTodoist: async (blockId, opts) => {
