@@ -15,6 +15,7 @@ import type {
   TodoistSyncResponse,
   TvDayResponse,
   TvWeeklyResponse,
+  UpdateCheckResponse,
 } from '../../shared/types.ts';
 
 export class ApiError extends Error {
@@ -134,13 +135,21 @@ export const api = {
   },
 
   connectOnAir(input: {
-    serverUrl: string;
+    serverUrl?: string;
+    remoteUrl?: string;
     username?: string;
     password?: string;
     accessToken?: string;
-  }): Promise<{ secretsStatus: SecretsStatus; pluginVersion: string | null }> {
-    return request<{ secretsStatus: SecretsStatus; pluginVersion: string | null }>('/api/onair/connect', {
+  }): Promise<{ secretsStatus: SecretsStatus; pluginVersion: string | null; activeKind?: 'local' | 'remote' }> {
+    return request<{ secretsStatus: SecretsStatus; pluginVersion: string | null; activeKind?: 'local' | 'remote' }>('/api/onair/connect', {
       method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateOnAirUrls(input: { serverUrl?: string; remoteUrl?: string }): Promise<SecretsStatus> {
+    return request<SecretsStatus>('/api/onair/urls', {
+      method: 'PUT',
       body: JSON.stringify(input),
     });
   },
@@ -155,6 +164,10 @@ export const api = {
       tzOffset: String(tzOffsetMinutes),
     });
     return request<OnAirDayResponse>(`/api/onair/day?${qs.toString()}`);
+  },
+
+  checkForUpdate(force = false): Promise<UpdateCheckResponse> {
+    return request<UpdateCheckResponse>(`/api/app/update-check${force ? '?force=1' : ''}`);
   },
 
   getTvWeeklySchedule(date?: string): Promise<TvWeeklyResponse> {

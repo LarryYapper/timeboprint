@@ -2,23 +2,59 @@
 
 .stage {
   display: flex;
-  gap: 16px;
+  gap: 14px;
   align-items: flex-start;
   justify-content: center;
   flex-wrap: wrap;
-  padding: 10px 16px;
+  padding: 8px 14px;
+  box-sizing: border-box;
 }
 
 .page {
-  width: 210mm;
-  min-height: 297mm;
-  flex: 0 0 auto;
+  --row-h: clamp(20px, calc((100dvh - 185px) / var(--hour-count, 18)), 42px);
+  width: min(210mm, 100%);
+  min-height: 0;
+  flex: 1 1 620px;
+  max-width: 210mm;
+  min-width: 0;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
-  padding: 9mm 7mm;
+  padding: 10px 14px 12px;
   box-sizing: border-box;
   margin: 0;
+  border-radius: 4px;
+  box-shadow: var(--shadow-sheet);
+}
+
+@media screen and (min-width: 960px) {
+  .stage {
+    flex-wrap: nowrap;
+  }
+}
+
+@media screen and (max-height: 760px) {
+  .page {
+    padding: 7px 12px 9px;
+  }
+  .page__masthead {
+    padding-bottom: 5px;
+    margin-bottom: 4px;
+  }
+  .page__date-num {
+    font-size: 18px;
+  }
+  .book-card__cover-wrap,
+  .tv-card__poster-wrap,
+  .movie-card__poster-wrap {
+    width: 36px;
+    height: 54px;
+  }
+  .book-card,
+  .tv-card,
+  .movie-card {
+    width: 40px;
+  }
 }
 
 .page__masthead {
@@ -978,16 +1014,21 @@
 
 /* Todoist Triage Sidebar (screen-only) */
 .sidebar {
-  flex: 1 1 310px;
-  min-width: 280px;
+  flex: 0 1 340px;
+  min-width: 260px;
   max-width: 380px;
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  position: sticky;
+  top: 54px;
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  box-sizing: border-box;
 }
 .sidebar__head {
   display: flex;

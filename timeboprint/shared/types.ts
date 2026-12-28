@@ -206,6 +206,7 @@ export interface TmdbMovieDetailsDTO extends TmdbMovieSearchResultDTO {
 }
 
 export interface Settings {
+  setupCompleted?: boolean;
   language?: AppLanguage;
   tvTitleLanguage?: AppLanguage;
   tvHideHiatus?: boolean;
@@ -241,7 +242,20 @@ export interface SecretsStatus {
   hasTmdbKey?: boolean;
   onAirConnected?: boolean;
   onAirServerUrl?: string;
+  onAirRemoteUrl?: string;
   onAirUsername?: string;
+}
+
+export interface UpdateCheckResponse {
+  currentVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  releaseUrl: string | null;
+  releaseNotes: string | null;
+  downloadUrl: string | null;
+  fileName: string | null;
+  checkedAt: string;
+  error?: string;
 }
 
 export interface NormalizedTodoistTask {

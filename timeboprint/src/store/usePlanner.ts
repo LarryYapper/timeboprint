@@ -14,6 +14,7 @@ import type {
   SecretsStatus,
   Settings,
   TodoistProjectDTO,
+  UpdateCheckResponse,
 } from '../../shared/types.ts';
 import { api, getBrowserTimeZone } from '../api/client';
 import { CATEGORY, DEFAULT_SETTINGS } from '../constants';
@@ -92,6 +93,9 @@ interface PlannerState {
   tvAiringByDate: Record<string, DayTvShowItem[]>;
   onAirSyncing: boolean;
   onAirByDate: Record<string, { shows: DayTvShowItem[]; movies: DayMovieItem[] }>;
+  updateInfo: UpdateCheckResponse | null;
+  checkingUpdate: boolean;
+  updateDismissed: boolean;
   bannerError: string | null;
   warnings: string[];
   taskSyncStatus: Record<string, TaskSyncState>;
@@ -115,12 +119,16 @@ interface PlannerState {
   syncTvDay: (date?: string) => Promise<void>;
   syncOnAir: (date?: string) => Promise<void>;
   connectOnAir: (input: {
-    serverUrl: string;
+    serverUrl?: string;
+    remoteUrl?: string;
     username?: string;
     password?: string;
     accessToken?: string;
   }) => Promise<boolean>;
+  updateOnAirUrls: (input: { serverUrl?: string; remoteUrl?: string }) => Promise<boolean>;
   disconnectOnAir: () => Promise<void>;
+  checkForUpdate: (force?: boolean) => Promise<void>;
+  dismissUpdateBanner: () => void;
   loadCalendarsList: () => Promise<void>;
 
   addManualBlock: (at: { startMin: number; durMin?: number }, label?: string) => void;
@@ -386,6 +394,9 @@ export const usePlanner = create<PlannerState>((set, get) => {
     tvAiringByDate: {},
     onAirSyncing: false,
     onAirByDate: {},
+    updateInfo: null,
+    checkingUpdate: false,
+    updateDismissed: false,
     bannerError: null,
     warnings: [],
     taskSyncStatus: {},
@@ -640,6 +651,37 @@ export const usePlanner = create<PlannerState>((set, get) => {
         set({ bannerError: e instanceof Error ? e.message : 'Could not disconnect On Air.' });
       }
     },
+
+    updateOnAirUrls: async (input) => {
+      try {
+        const secretsStatus = await api.updateOnAirUrls(input);
+        set({ secretsStatus, bannerError: null });
+        const curDate = get().doc?.date;
+        if (curDate && secretsStatus.onAirConnected) {
+          void get().syncOnAir(curDate);
+        }
+        return true;
+      } catch (e) {
+        set({ bannerError: e instanceof Error ? e.message : 'Could not update On Air URLs.' });
+        return false;
+      }
+    },
+
+    checkForUpdate: async (force = false) => {
+      set({ checkingUpdate: true });
+      try {
+        const updateInfo = await api.checkForUpdate(force);
+        set({
+          updateInfo,
+          checkingUpdate: false,
+          ...(force ? { updateDismissed: false } : {}),
+        });
+      } catch {
+        set({ checkingUpdate: false });
+      }
+    },
+
+    dismissUpdateBanner: () => set({ updateDismissed: true }),
 
     loadCalendarsList: async () => {
       const { secretsStatus } = get();

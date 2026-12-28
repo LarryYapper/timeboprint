@@ -7,10 +7,13 @@ import { SettingsDialog } from './ui/SettingsDialog';
 import { BooksDialog } from './ui/BooksDialog';
 import { CreateBlockDialog } from './ui/CreateBlockDialog';
 import { MoviesDialog } from './ui/MoviesDialog';
+import { SetupWizardDialog } from './ui/SetupWizardDialog';
 import { TvShowsDialog } from './ui/TvShowsDialog';
+import { UpdateBanner } from './ui/UpdateBanner';
 
 export default function App() {
   const bootstrap = usePlanner((s) => s.bootstrap);
+  const checkForUpdate = usePlanner((s) => s.checkForUpdate);
   const doc = usePlanner((s) => s.doc);
   const bannerError = usePlanner((s) => s.bannerError);
   const syncCalendar = usePlanner((s) => s.syncCalendar);
@@ -18,6 +21,7 @@ export default function App() {
   const selectedId = usePlanner((s) => s.selectedId);
   const remove = usePlanner((s) => s.remove);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [booksDialogOpen, setBooksDialogOpen] = useState(false);
   const [tvDialogOpen, setTvDialogOpen] = useState(false);
   const [moviesDialogOpen, setMoviesDialogOpen] = useState(false);
@@ -31,14 +35,24 @@ export default function App() {
     }
 
     void bootstrap(todayISOInZone()).then(() => {
+      void checkForUpdate();
+      const state = usePlanner.getState();
       if (googleError) {
         usePlanner.setState({ bannerError: googleError });
         setSettingsOpen(true);
       } else if (googleStatus === 'connected') {
         setSettingsOpen(true);
+      } else if (
+        state.settings.setupCompleted !== true
+        && !state.secretsStatus.googleConnected
+        && !state.secretsStatus.hasTodoistToken
+        && !state.secretsStatus.onAirConnected
+        && !state.secretsStatus.hasTmdbKey
+      ) {
+        setWizardOpen(true);
       }
     });
-  }, [bootstrap]);
+  }, [bootstrap, checkForUpdate]);
 
   // Periodic silent refresh of Google Calendar every 5 minutes while tab is open.
   useEffect(() => {
@@ -91,6 +105,7 @@ export default function App() {
             onOpenTvShows={() => setTvDialogOpen(true)}
             onOpenMovies={() => setMoviesDialogOpen(true)}
           />
+          <UpdateBanner />
           <Planner
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenBooks={() => setBooksDialogOpen(true)}
@@ -102,6 +117,16 @@ export default function App() {
             <SettingsDialog
               onClose={() => setSettingsOpen(false)}
               onOpenTvShows={() => setTvDialogOpen(true)}
+              onOpenWizard={() => {
+                setSettingsOpen(false);
+                setWizardOpen(true);
+              }}
+            />
+          )}
+          {wizardOpen && (
+            <SetupWizardDialog
+              onClose={() => setWizardOpen(false)}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
           {booksDialogOpen && <BooksDialog onClose={() => setBooksDialogOpen(false)} />}

@@ -4,6 +4,9 @@ import path from 'node:path';
 import type { DayMovieItem, DayTvShowItem, OnAirDayResponse, TvTimeOfDay } from '../shared/types.ts';
 
 const REQUEST_TIMEOUT_MS = 12_000;
+const LOCAL_PROBE_TIMEOUT_MS = 2_500;
+const REMOTE_PROBE_TIMEOUT_MS = 6_000;
+const ENDPOINT_CACHE_TTL_MS = 60_000;
 const GUID_OR_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 const TAG_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -14,6 +17,22 @@ export class OnAirError extends Error {
     this.name = 'OnAirError';
     this.status = status;
   }
+}
+
+export interface OnAirEndpoints {
+  serverUrl?: string;
+  remoteUrl?: string;
+}
+
+export interface ResolvedEndpoint {
+  activeUrl: string;
+  kind: 'local' | 'remote';
+}
+
+const resolvedEndpointCache = new Map<string, { resolved: ResolvedEndpoint; expiresAt: number }>();
+
+export function clearOnAirEndpointCache(): void {
+  resolvedEndpointCache.clear();
 }
 
 export function normalizeServerUrl(raw: string): string {
@@ -31,14 +50,19 @@ export function normalizeServerUrl(raw: string): string {
   return parsed.toString().replace(/\/+$/, '');
 }
 
+export function normalizeOptionalServerUrl(raw?: string): string {
+  if (!raw || !raw.trim()) return '';
+  return normalizeServerUrl(raw);
+}
+
 function buildAuthHeader(token?: string): string {
   const base = 'MediaBrowser Client="TimeboPrint", Device="TimeboPrint", DeviceId="timeboprint-companion", Version="1.0.0"';
   return token ? `${base}, Token="${token}"` : base;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
@@ -51,8 +75,104 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
+async function probeEndpoint(baseUrl: string, timeoutMs: number): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(
+      `${baseUrl}/System/Info/Public`,
+      { method: 'GET', headers: { Accept: 'application/json' } },
+      timeoutMs,
+    );
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the active Jellyfin server URL using local-first failover to remote (Tailscale / Public),
+ * mirroring On Air's ServerConnectionResolver.
+ */
+export async function resolveOnAirEndpoint(
+  endpoints: OnAirEndpoints,
+  opts?: { forceProbe?: boolean; localTimeoutMs?: number; remoteTimeoutMs?: number },
+): Promise<ResolvedEndpoint> {
+  const localUrl = normalizeOptionalServerUrl(endpoints.serverUrl);
+  const remoteUrl = normalizeOptionalServerUrl(endpoints.remoteUrl);
+
+  if (!localUrl && !remoteUrl) {
+    throw new OnAirError('Enter at least a Local (Home LAN) or Remote (Tailscale / Public) Jellyfin URL.', 400);
+  }
+
+  // If only one URL is configured, use it directly without extra probe overhead
+  if (localUrl && !remoteUrl) return { activeUrl: localUrl, kind: 'local' };
+  if (!localUrl && remoteUrl) return { activeUrl: remoteUrl, kind: 'remote' };
+
+  const cacheKey = `${localUrl}|${remoteUrl}`;
+  if (!opts?.forceProbe) {
+    const cached = resolvedEndpointCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.resolved;
+    }
+  }
+
+  const localOk = await probeEndpoint(localUrl, opts?.localTimeoutMs ?? LOCAL_PROBE_TIMEOUT_MS);
+  if (localOk) {
+    const resolved: ResolvedEndpoint = { activeUrl: localUrl, kind: 'local' };
+    resolvedEndpointCache.set(cacheKey, { resolved, expiresAt: Date.now() + ENDPOINT_CACHE_TTL_MS });
+    return resolved;
+  }
+
+  const remoteOk = await probeEndpoint(remoteUrl, opts?.remoteTimeoutMs ?? REMOTE_PROBE_TIMEOUT_MS);
+  if (remoteOk) {
+    const resolved: ResolvedEndpoint = { activeUrl: remoteUrl, kind: 'remote' };
+    resolvedEndpointCache.set(cacheKey, { resolved, expiresAt: Date.now() + ENDPOINT_CACHE_TTL_MS });
+    return resolved;
+  }
+
+  resolvedEndpointCache.delete(cacheKey);
+  throw new OnAirError(
+    `Could not reach Jellyfin on Home LAN (${localUrl}) or Remote (${remoteUrl}).`,
+    502,
+  );
+}
+
+/**
+ * Runs a Jellyfin HTTP request against the active endpoint; if both local & remote are configured
+ * and the cached endpoint fails with a network/502/504 error, automatically fails over to the other.
+ */
+async function fetchFromOnAir(
+  endpoints: OnAirEndpoints,
+  pathAndQuery: string,
+  init: RequestInit,
+): Promise<{ res: Response; activeUrl: string; kind: 'local' | 'remote' }> {
+  const primary = await resolveOnAirEndpoint(endpoints);
+  try {
+    const res = await fetchWithTimeout(`${primary.activeUrl}${pathAndQuery}`, init);
+    return { res, activeUrl: primary.activeUrl, kind: primary.kind };
+  } catch (err) {
+    const localUrl = normalizeOptionalServerUrl(endpoints.serverUrl);
+    const remoteUrl = normalizeOptionalServerUrl(endpoints.remoteUrl);
+    if (!localUrl || !remoteUrl) throw err;
+
+    const fallbackUrl = primary.kind === 'local' ? remoteUrl : localUrl;
+    const fallbackKind: 'local' | 'remote' = primary.kind === 'local' ? 'remote' : 'local';
+    const cacheKey = `${localUrl}|${remoteUrl}`;
+    resolvedEndpointCache.delete(cacheKey);
+
+    const res = await fetchWithTimeout(`${fallbackUrl}${pathAndQuery}`, init);
+    resolvedEndpointCache.set(cacheKey, {
+      resolved: { activeUrl: fallbackUrl, kind: fallbackKind },
+      expiresAt: Date.now() + ENDPOINT_CACHE_TTL_MS,
+    });
+    return { res, activeUrl: fallbackUrl, kind: fallbackKind };
+  }
+}
+
 export interface OnAirAuthResult {
   serverUrl: string;
+  remoteUrl: string;
+  activeUrl: string;
+  activeKind: 'local' | 'remote';
   accessToken: string;
   userId: string;
   username: string;
@@ -60,12 +180,16 @@ export interface OnAirAuthResult {
 }
 
 export async function authenticateOnAir(input: {
-  serverUrl: string;
+  serverUrl?: string;
+  remoteUrl?: string;
   username?: string;
   password?: string;
   accessToken?: string;
 }): Promise<OnAirAuthResult> {
-  const serverUrl = normalizeServerUrl(input.serverUrl);
+  const serverUrl = normalizeOptionalServerUrl(input.serverUrl);
+  const remoteUrl = normalizeOptionalServerUrl(input.remoteUrl);
+  const resolved = await resolveOnAirEndpoint({ serverUrl, remoteUrl }, { forceProbe: true });
+
   let accessToken = input.accessToken?.trim() ?? '';
   let userId = '';
   let username = input.username?.trim() ?? '';
@@ -74,7 +198,7 @@ export async function authenticateOnAir(input: {
     if (!username) {
       throw new OnAirError('Jellyfin username or access token is required.', 400);
     }
-    const authRes = await fetchWithTimeout(`${serverUrl}/Users/AuthenticateByName`, {
+    const authRes = await fetchWithTimeout(`${resolved.activeUrl}/Users/AuthenticateByName`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -101,7 +225,7 @@ export async function authenticateOnAir(input: {
   }
 
   // Verify the On Air plugin is installed & accessible with this token
-  const statusRes = await fetchWithTimeout(`${serverUrl}/OnAir/Status`, {
+  const statusRes = await fetchWithTimeout(`${resolved.activeUrl}/OnAir/Status`, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -122,6 +246,9 @@ export async function authenticateOnAir(input: {
 
   return {
     serverUrl,
+    remoteUrl,
+    activeUrl: resolved.activeUrl,
+    activeKind: resolved.kind,
     accessToken,
     userId,
     username: username || 'Jellyfin',
@@ -168,17 +295,17 @@ function buildPosterProxyUrl(itemId?: string | null, tag?: string | null): strin
 }
 
 export async function fetchOnAirDay(
-  serverUrl: string,
+  endpoints: OnAirEndpoints | string,
   accessToken: string,
   date: string,
   tzOffsetMinutes = 0,
 ): Promise<OnAirDayResponse> {
-  const base = normalizeServerUrl(serverUrl);
+  const ep: OnAirEndpoints = typeof endpoints === 'string' ? { serverUrl: endpoints } : endpoints;
   const qs = new URLSearchParams({
     localDate: date,
     tzOffsetMinutes: String(Math.round(tzOffsetMinutes)),
   });
-  const res = await fetchWithTimeout(`${base}/OnAir/Plan/Day?${qs.toString()}`, {
+  const { res } = await fetchFromOnAir(ep, `/OnAir/Plan/Day?${qs.toString()}`, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -265,7 +392,7 @@ export async function fetchOnAirDay(
 
 export async function serveOnAirImage(
   dataDir: string,
-  serverUrl: string,
+  endpoints: OnAirEndpoints | string,
   accessToken: string,
   itemId: string,
   tag?: string | null,
@@ -273,8 +400,10 @@ export async function serveOnAirImage(
   if (!GUID_OR_ID_RE.test(itemId)) {
     throw new OnAirError('Invalid Jellyfin itemId.', 400);
   }
+  const ep: OnAirEndpoints = typeof endpoints === 'string' ? { serverUrl: endpoints } : endpoints;
   const safeTag = tag && TAG_RE.test(tag) ? tag : 'default';
-  const hash = crypto.createHash('sha1').update(`${serverUrl}|${itemId}|${safeTag}`).digest('hex').slice(0, 20);
+  const cacheIdentity = `${ep.serverUrl || ep.remoteUrl || ''}|${itemId}|${safeTag}`;
+  const hash = crypto.createHash('sha1').update(cacheIdentity).digest('hex').slice(0, 20);
   const cacheDir = path.join(dataDir, 'onair-posters');
   const cacheFile = path.join(cacheDir, `${hash}.bin`);
   const metaFile = path.join(cacheDir, `${hash}.ct`);
@@ -289,17 +418,20 @@ export async function serveOnAirImage(
     // cache miss
   }
 
-  const base = normalizeServerUrl(serverUrl);
   const qs = new URLSearchParams({ maxWidth: '300', quality: '88' });
   if (tag && TAG_RE.test(tag)) qs.set('tag', tag);
 
-  const res = await fetchWithTimeout(`${base}/Items/${encodeURIComponent(itemId)}/Images/Primary?${qs.toString()}`, {
-    method: 'GET',
-    headers: {
-      'X-Emby-Token': accessToken,
-      Authorization: buildAuthHeader(accessToken),
+  const { res } = await fetchFromOnAir(
+    ep,
+    `/Items/${encodeURIComponent(itemId)}/Images/Primary?${qs.toString()}`,
+    {
+      method: 'GET',
+      headers: {
+        'X-Emby-Token': accessToken,
+        Authorization: buildAuthHeader(accessToken),
+      },
     },
-  });
+  );
   if (!res.ok) {
     throw new OnAirError(`Failed to fetch On Air poster (HTTP ${res.status}).`, res.status);
   }
