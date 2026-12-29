@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -154,5 +156,29 @@ class ServerConnectionResolverTest {
         } finally {
             otherServer.shutdown()
         }
+    }
+
+    @Test
+    fun classifyScannedPairingUrl_routesLanToLocalAndTailscaleToRemote() {
+        val lan = ServerConnectionResolver.classifyScannedPairingUrl("http://192.168.1.42:5173")
+        assertNotNull(lan)
+        assertEquals(ConnectionKind.LOCAL, lan!!.target)
+        assertEquals("http://192.168.1.42:5173", lan.url.compose())
+
+        val tailscaleIp = ServerConnectionResolver.classifyScannedPairingUrl("http://100.88.12.5:5173/")
+        assertNotNull(tailscaleIp)
+        assertEquals(ConnectionKind.REMOTE, tailscaleIp!!.target)
+        assertEquals("http://100.88.12.5:5173", tailscaleIp.url.compose())
+
+        val tailscaleDns = ServerConnectionResolver.classifyScannedPairingUrl("http://my-pc.tail1234.ts.net:5173")
+        assertNotNull(tailscaleDns)
+        assertEquals(ConnectionKind.REMOTE, tailscaleDns!!.target)
+
+        val httpsRemote = ServerConnectionResolver.classifyScannedPairingUrl("https://planner.example.com")
+        assertNotNull(httpsRemote)
+        assertEquals(ConnectionKind.REMOTE, httpsRemote!!.target)
+
+        assertNull(ServerConnectionResolver.classifyScannedPairingUrl("not-a-url"))
+        assertNull(ServerConnectionResolver.classifyScannedPairingUrl("http://"))
     }
 }

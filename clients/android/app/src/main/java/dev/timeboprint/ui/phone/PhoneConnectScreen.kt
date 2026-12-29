@@ -1,5 +1,6 @@
 package dev.timeboprint.ui.phone
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,7 +48,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import dev.timeboprint.BuildConfig
+import dev.timeboprint.data.ConnectionKind
 import dev.timeboprint.data.DiscoveredServer
 import dev.timeboprint.data.ServerConnectionResolver
 import dev.timeboprint.ui.StructuredUrlInput
@@ -79,6 +84,24 @@ fun PhoneConnectScreen(
                 ServerConnectionResolver.parseStructuredUrl("")
             }
         )
+    }
+    var scanError by remember { mutableStateOf<String?>(null) }
+
+    val qrScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents ?: return@rememberLauncherForActivityResult
+        val parsed = ServerConnectionResolver.classifyScannedPairingUrl(raw)
+        if (parsed == null) {
+            scanError = "Scanned QR code is not a valid TimeboPrint URL."
+            return@rememberLauncherForActivityResult
+        }
+        scanError = null
+        if (parsed.target == ConnectionKind.REMOTE) {
+            remoteUrl = parsed.url
+            onTestAndConnect(localUrl.compose(), parsed.url.compose())
+        } else {
+            localUrl = parsed.url
+            onTestAndConnect(parsed.url.compose(), remoteUrl.compose())
+        }
     }
 
     Box(
@@ -141,6 +164,86 @@ fun PhoneConnectScreen(
                     onDownloadAndInstall = onDownloadUpdate,
                     onDismiss = onDismissUpdate,
                 )
+            }
+
+            if (!isTv) {
+                // Quick QR code pairing card for phones
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(TimeboColors.Card, RoundedCornerShape(14.dp))
+                        .border(1.dp, TimeboColors.Border, RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = null,
+                            tint = TimeboColors.Terracotta,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column {
+                            Text(
+                                text = "Pair with QR Code",
+                                color = TimeboColors.Ivory,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Scan the QR code in Windows Settings → Integrace",
+                                color = TimeboColors.Muted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+
+                    if (!scanError.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(TimeboColors.Terracotta.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                                .border(1.dp, TimeboColors.Terracotta.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = TimeboColors.Terracotta,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = scanError.orEmpty(),
+                                color = TimeboColors.Ivory,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+
+                    TimeboFocusableButton(
+                        label = if (state.isConnecting) "Connecting…" else "Scan QR Code",
+                        icon = Icons.Default.QrCodeScanner,
+                        primary = true,
+                        enabled = !state.isConnecting,
+                        isTv = false,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            scanError = null
+                            val options = ScanOptions().apply {
+                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                setPrompt("Scan the QR code in TimeboPrint Settings")
+                                setBeepEnabled(false)
+                                setOrientationLocked(true)
+                            }
+                            qrScanLauncher.launch(options)
+                        },
+                    )
+                }
             }
 
             // Auto-discovered LAN servers card
