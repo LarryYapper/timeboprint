@@ -304,15 +304,18 @@ public sealed class MainForm : Form
             RedirectStandardError = true,
         };
         psi.Environment["PORT"] = _serverPort.ToString();
-        psi.Environment["HOST"] = "localhost";
+        psi.Environment["HOST"] = "0.0.0.0";
+        psi.Environment["TIMEBOPRINT_LAN_ACCESS"] = "1";
         psi.Environment["TIMEBOPRINT_DATA_DIR"] = dataDir;
         psi.Environment["TIMEBOPRINT_APP_VERSION"] = UpdateService.GetCurrentAppVersion();
 
         _serverProcess = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start TimeboPrint local server process.");
 
+        // Keep WebView2 on http://localhost:{port} so Google OAuth redirect URIs continue
+        // matching http://localhost:5173/api/auth/google/callback while Phone & TV connect over LAN/Tailscale.
         var baseUrl = $"http://localhost:{_serverPort}";
-        var healthUrl = $"{baseUrl}/api/health";
+        var healthUrl = $"http://127.0.0.1:{_serverPort}/api/health";
         var deadline = DateTime.UtcNow.AddSeconds(15);
 
         while (DateTime.UtcNow < deadline)
@@ -351,7 +354,7 @@ public sealed class MainForm : Form
     {
         try
         {
-            using var listener = new TcpListener(IPAddress.Loopback, port);
+            using var listener = new TcpListener(IPAddress.Any, port);
             listener.Start();
             listener.Stop();
             return true;
@@ -364,7 +367,7 @@ public sealed class MainForm : Form
 
     private static int GetFreeTcpPort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        using var listener = new TcpListener(IPAddress.Any, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();

@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '../../shared/defaults.ts';
+import type { Block, DayDoc } from '../../shared/types.ts';
+import { buildTvNowState, parseTvNowSecOfDay } from './tvDisplay.ts';
+
+const ISO = '2026-12-29T09:30:00.000Z';
+
+function makeDoc(blocks: Block[]): DayDoc {
+  return {
+    date: '2026-12-29',
+    startHour: 6,
+    endHour: 23,
+    title: 'Timeboxing',
+    quote: 'Stay focused.',
+    blocks,
+    hiddenTodoistIds: [],
+    hiddenCalendarEventIds: [],
+  };
+}
+
+describe('core/tvDisplay', () => {
+  it('computes currentBlock timers, progress, nextBlock, and up to 4 upcomingBlocks', () => {
+    const doc = makeDoc([
+      { id: 'b1', label: 'Deep Work', startMin: 540, endMin: 630, color: '#d23830', source: 'todoist', projectName: 'Core', priority: 1 },
+      { id: 'b2', label: 'Standup', startMin: 660, endMin: 690, color: '#0f97d1', source: 'calendar', calendarName: 'Work' },
+      { id: 'b3', label: 'Oběd', startMin: 720, endMin: 780, color: '#eca621', source: 'skeleton' },
+      { id: 'b4', label: 'Code Review', startMin: 810, endMin: 870, color: '#44b961', source: 'todoist' },
+      { id: 'b5', label: 'Walk', startMin: 900, endMin: 930, color: '#588985', source: 'manual' },
+      { id: 'b6', label: 'Dinner', startMin: 1080, endMin: 1140, color: '#eca621', source: 'skeleton' },
+    ]);
+
+    // 09:30:15 -> 30m 15s into Deep Work (09:00–10:30, 90 min = 5400 sec)
+    const nowSec = 9 * 3600 + 30 * 60 + 15;
+    const state = buildTvNowState(doc, { ...DEFAULT_SETTINGS, language: 'en' }, nowSec, ISO);
+
+    expect(state.date).toBe('2026-12-29');
+    expect(state.title).toBe('Timeboxing');
+    expect(state.quote).toBe('Stay focused.');
+    expect(state.language).toBe('en');
+    expect(state.serverTimeIso).toBe(ISO);
+    expect(state.nowSecOfDay).toBe(nowSec);
+    expect(state.nowMin).toBe(570);
+
+    expect(state.currentBlock).toMatchObject({
+      id: 'b1',
+      label: 'Deep Work',
+      startMin: 540,
+      endMin: 630,
+      startTime: '09:00',
+      endTime: '10:30',
+      durationMin: 90,
+      color: '#d23830',
+      source: 'todoist',
+      projectName: 'Core',
+      priority: 1,
+      elapsedSec: 1815,
+      remainingSec: 3585,
+      totalSec: 5400,
+    });
+    expect(state.currentBlock?.progress).toBeCloseTo(1815 / 5400, 6);
+    expect(state.elapsedSec).toBe(1815);
+    expect(state.remainingSec).toBe(3585);
+    expect(state.totalSec).toBe(5400);
+    expect(state.progress).toBeCloseTo(1815 / 5400, 6);
+
+    expect(state.nextBlock).toMatchObject({
+      id: 'b2',
+      label: 'Standup',
+      startTime: '11:00',
+      endTime: '11:30',
+      durationMin: 30,
+      calendarName: 'Work',
+      startsInSec: 11 * 3600 - nowSec,
+    });
+    expect(state.startsInSec).toBe(11 * 3600 - nowSec);
+
+    expect(state.upcomingBlocks).toHaveLength(4);
+    expect(state.upcomingBlocks.map((b) => b.id)).toEqual(['b2', 'b3', 'b4', 'b5']);
+  });
+
+  it('prefers active non-skeleton work or media blocks over overlapping skeleton routines', () => {
+    const doc = makeDoc([
+      { id: 'skel-eve', label: 'Večerní rutina', startMin: 1200, endMin: 1260, color: '#4c7e41', source: 'skeleton' },
+      {
+        id: 'tv-1',
+        label: 'Severance S02E05',
+        startMin: 1200,
+        endMin: 1250,
+        color: '#3077b5',
+        source: 'manual',
+        sourceId: 'tv:show-1',
+        coverUrl: '/api/tmdb/poster?path=%2Fabc.jpg',
+      },
+    ]);
+
+    // 20:10 -> media block wins over skeleton routine
+    const duringMedia = buildTvNowState(doc, DEFAULT_SETTINGS, 20 * 3600 + 10 * 60, ISO);
+    expect(duringMedia.currentBlock?.id).toBe('tv-1');
+    expect(duringMedia.currentBlock?.coverUrl).toBe('/api/tmdb/poster?path=%2Fabc.jpg');
+    expect(duringMedia.remainingSec).toBe(40 * 60);
+
+    // 20:50 -> media ended, remaining 10m of skeleton routine takes over
+    const afterMedia = buildTvNowState(doc, DEFAULT_SETTINGS, 20 * 3600 + 50 * 60, ISO);
+    expect(afterMedia.currentBlock?.id).toBe('skel-eve');
+    expect(afterMedia.remainingSec).toBe(10 * 60);
+  });
+
+  it('prefers active non-skeleton work even if skeleton routine ends earlier, and uses earliest-ending within the same tier', () => {
+    const doc = makeDoc([
+      { id: 'skel-morning', label: 'Ranní rutina', startMin: 420, endMin: 510, color: '#e85e4b', source: 'skeleton' },
+      { id: 'skel-breakfast', label: 'Snídaně', startMin: 420, endMin: 480, color: '#eca621', source: 'skeleton' },
+      { id: 'work-long', label: 'Deep Focus', startMin: 480, endMin: 660, color: '#d23830', source: 'todoist' },
+      { id: 'cal-short', label: 'Sync Call', startMin: 540, endMin: 570, color: '#0f97d1', source: 'calendar' },
+    ]);
+
+    // 07:15: both skeleton -> earliest ending (Snídaně 08:00) wins over Ranní rutina (08:30)
+    const at0715 = buildTvNowState(doc, DEFAULT_SETTINGS, 7 * 3600 + 15 * 60, ISO);
+    expect(at0715.currentBlock?.id).toBe('skel-breakfast');
+
+    // 08:15: Deep Focus (todoist, ends 11:00) beats Ranní rutina (skeleton, ends 08:30)
+    const at0815 = buildTvNowState(doc, DEFAULT_SETTINGS, 8 * 3600 + 15 * 60, ISO);
+    expect(at0815.currentBlock?.id).toBe('work-long');
+
+    // 09:10: Deep Focus (ends 11:00) vs Sync Call (ends 09:30) — both non-skeleton -> earliest ending wins
+    const at0910 = buildTvNowState(doc, DEFAULT_SETTINGS, 9 * 3600 + 10 * 60, ISO);
+    expect(at0910.currentBlock?.id).toBe('cal-short');
+    expect(at0910.remainingSec).toBe(20 * 60);
+  });
+
+  it('keeps nextBlock consistent with overlap precedence at the same start time', () => {
+    const doc = makeDoc([
+      { id: 'skel-morning', label: 'Ranní rutina', startMin: 420, endMin: 510, color: '#e85e4b', source: 'skeleton' },
+      { id: 'skel-breakfast', label: 'Snídaně', startMin: 420, endMin: 480, color: '#eca621', source: 'skeleton' },
+    ]);
+
+    const at0659 = buildTvNowState(doc, DEFAULT_SETTINGS, 6 * 3600 + 59 * 60, ISO);
+    expect(at0659.currentBlock).toBeNull();
+    expect(at0659.nextBlock?.id).toBe('skel-breakfast');
+    expect(at0659.startsInSec).toBe(60);
+
+    const at0700 = buildTvNowState(doc, DEFAULT_SETTINGS, 7 * 3600, ISO);
+    expect(at0700.currentBlock?.id).toBe('skel-breakfast');
+    expect(at0700.elapsedSec).toBe(0);
+    expect(at0700.progress).toBe(0);
+  });
+
+  it('handles calm free-time gaps and end-of-day with zero active or upcoming blocks', () => {
+    const doc = makeDoc([
+      { id: 'b1', label: 'Morning Task', startMin: 540, endMin: 600, color: '#d23830', source: 'manual' },
+      { id: 'b2', label: 'Afternoon Task', startMin: 840, endMin: 900, color: '#0d939f', source: 'manual' },
+    ]);
+
+    // 11:00 free gap between 10:00 and 14:00
+    const gap = buildTvNowState(doc, DEFAULT_SETTINGS, 11 * 3600, ISO);
+    expect(gap.currentBlock).toBeNull();
+    expect(gap.elapsedSec).toBe(0);
+    expect(gap.remainingSec).toBe(0);
+    expect(gap.totalSec).toBe(0);
+    expect(gap.progress).toBe(0);
+    expect(gap.nextBlock?.id).toBe('b2');
+    expect(gap.startsInSec).toBe(3 * 3600);
+
+    // 22:00 after all blocks
+    const late = buildTvNowState(doc, DEFAULT_SETTINGS, 22 * 3600, ISO);
+    expect(late.currentBlock).toBeNull();
+    expect(late.nextBlock).toBeNull();
+    expect(late.upcomingBlocks).toEqual([]);
+    expect(late.startsInSec).toBeNull();
+  });
+
+  it('supports 7.5-minute half-quarter blocks accurately', () => {
+    const doc = makeDoc([
+      { id: 'half-q', label: 'Quick Break', startMin: 547.5, endMin: 555, color: '#588985', source: 'manual' },
+    ]);
+
+    // 09:07:30 -> 32850s; 09:11:15 -> 33075s (halfway through 450s block)
+    const state = buildTvNowState(doc, DEFAULT_SETTINGS, 33075, ISO);
+    expect(state.currentBlock).toMatchObject({
+      id: 'half-q',
+      durationMin: 7.5,
+      elapsedSec: 225,
+      remainingSec: 225,
+      totalSec: 450,
+      progress: 0.5,
+    });
+  });
+
+  it('parses nowMin and nowSec query parameters cleanly', () => {
+    expect(parseTvNowSecOfDay({ nowSec: '36045', defaultSecOfDay: 0 })).toBe(36045);
+    expect(parseTvNowSecOfDay({ nowMin: '600', defaultSecOfDay: 0 })).toBe(36000);
+    expect(parseTvNowSecOfDay({ nowMin: '600', nowSec: '45', defaultSecOfDay: 0 })).toBe(36045);
+    expect(parseTvNowSecOfDay({ nowMin: '600', nowSec: '36045', defaultSecOfDay: 0 })).toBe(36045);
+    expect(parseTvNowSecOfDay({ nowMin: null, nowSec: null, defaultSecOfDay: 12345 })).toBe(12345);
+    expect(parseTvNowSecOfDay({ nowSec: '999999', defaultSecOfDay: 0 })).toBe(86400);
+    expect(parseTvNowSecOfDay({ nowSec: '-50', defaultSecOfDay: 0 })).toBe(0);
+  });
+});
