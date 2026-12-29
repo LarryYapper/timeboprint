@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome themed icon silhouette of the 4 Bauhaus timeboxes -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36.4,34.7 H71.6 A2.7,2.7 0 0,1 74.3,37.4 V42.6 A2.7,2.7 0 0,1 71.6,45.3 H36.4 A2.7,2.7 0 0,1 33.7,42.6 V37.4 A2.7,2.7 0 0,1 36.4,34.7 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36.4,48.7 H52.8 A2.7,2.7 0 0,1 55.5,51.4 V56.6 A2.7,2.7 0 0,1 52.8,59.3 H36.4 A2.7,2.7 0 0,1 33.7,56.6 V51.4 A2.7,2.7 0 0,1 36.4,48.7 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61.2,48.7 H71.6 A2.7,2.7 0 0,1 74.3,51.4 V56.6 A2.7,2.7 0 0,1 71.6,59.3 H61.2 A2.7,2.7 0 0,1 58.5,56.6 V51.4 A2.7,2.7 0 0,1 61.2,48.7 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36.4,62.7 H60.2 A2.7,2.7 0 0,1 62.9,65.4 V70.6 A2.7,2.7 0 0,1 60.2,73.3 H36.4 A2.7,2.7 0 0,1 33.7,70.6 V65.4 A2.7,2.7 0 0,1 36.4,62.7 Z" />
+</vector>

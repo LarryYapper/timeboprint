@@ -95,14 +95,74 @@ jobs:
             dist/TimeboPrint-Setup-x64.exe
             dist/TimeboPrint-Windows-x64.zip
 
+  build-android:
+    needs: test-web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Decode persistent Android signing keystore (with safe fallback)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="${{ runner.temp }}/timeboprint-release.p12"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH"
+            if [ ! -s "$KEYSTORE_PATH" ]; then
+              echo "::warning::Decoded ANDROID_KEYSTORE_BASE64 is empty; falling back to debug signing keystore."
+            else
+              echo "TIMEBOPRINT_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+              echo "TIMEBOPRINT_KEYSTORE_TYPE=PKCS12" >> "$GITHUB_ENV"
+              echo "Persistent Android release keystore configured."
+            fi
+          else
+            echo "::warning::ANDROID_KEYSTORE_* secrets are not configured yet; signing TimeboPrint-Android.apk with the fallback debug keystore so the release still succeeds. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD for seamless in-place APK upgrades."
+          fi
+
+      - name: Test & build universal Android Phone + TV APK
+        working-directory: clients/android
+        env:
+          TIMEBOPRINT_VERSION_NAME: ${{ needs.test-web.outputs.version }}
+          TIMEBOPRINT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TIMEBOPRINT_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TIMEBOPRINT_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle testDebugUnitTest assembleRelease --no-daemon
+          mkdir -p ../../dist
+          cp app/build/outputs/apk/release/app-release.apk ../../dist/TimeboPrint-Android.apk
+          test -s ../../dist/TimeboPrint-Android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-dist
+          path: dist/TimeboPrint-Android.apk
+
   publish-release:
-    needs: [test-web, build-windows]
+    needs: [test-web, build-windows, build-android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: windows-dist
+          path: release-artifacts
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-dist
           path: release-artifacts
 
       - name: Publish GitHub Release
@@ -113,3 +173,4 @@ jobs:
           files: |
             release-artifacts/TimeboPrint-Setup-x64.exe
             release-artifacts/TimeboPrint-Windows-x64.zip
+            release-artifacts/TimeboPrint-Android.apk
