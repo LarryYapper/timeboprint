@@ -20,7 +20,7 @@ val resolvedVersionName = System.getenv("TIMEBOPRINT_VERSION_NAME")
     ?.trim()
     ?.removePrefix("v")
     ?.takeIf { it.isNotEmpty() }
-    ?: "2.0.1"
+    ?: "2.0.2"
 
 val resolvedVersionCode = System.getenv("TIMEBOPRINT_VERSION_CODE")
     ?.trim()
@@ -120,12 +120,13 @@ dependencies {
     // Compose for Android TV (10-foot D-pad focus & typography)
     implementation("androidx.tv:tv-material:1.0.0")
 
-    // Networking, JSON, Images, Persistence
+    // Networking, JSON, Images, Persistence, QR Scanning
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     // Unit Tests
     testImplementation("junit:junit:4.13.2")

@@ -21,6 +21,11 @@ data class ResolvedEndpoint(
     val health: HealthResponse,
 )
 
+data class ParsedPairingQr(
+    val url: StructuredServerUrl,
+    val target: ConnectionKind,
+)
+
 object ServerConnectionResolver {
     const val DEFAULT_PORT = "5173"
     const val DEFAULT_LOCAL_TIMEOUT_MS = 2500L
@@ -159,6 +164,40 @@ object ServerConnectionResolver {
             "http://$trimmed"
         }
         return withScheme.trimEnd('/')
+    }
+
+    /**
+     * Parses a QR code payload produced by TimeboPrint desktop Settings (a plain http:// or https:// URL)
+     * and classifies it as either LOCAL (LAN) or REMOTE (Tailscale 100.64.0.0/10, *.ts.net, or HTTPS).
+     * Returns null if the scanned text is not a valid http(s) URL.
+     */
+    fun classifyScannedPairingUrl(raw: String): ParsedPairingQr? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("http://", ignoreCase = true) &&
+            !trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val parsed = parseStructuredUrl(trimmed)
+        val hostOnly = parsed.host.substringBefore('/').trim()
+        if (hostOnly.isEmpty() || hostOnly.any { it.isWhitespace() }) {
+            return null
+        }
+        val isRemote = parsed.scheme.equals("https", ignoreCase = true) ||
+            hostOnly.endsWith(".ts.net", ignoreCase = true) ||
+            isTailscaleIpv4(hostOnly)
+        return ParsedPairingQr(
+            url = parsed,
+            target = if (isRemote) ConnectionKind.REMOTE else ConnectionKind.LOCAL,
+        )
+    }
+
+    private fun isTailscaleIpv4(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        val octets = parts.map { it.toIntOrNull() ?: return false }
+        if (octets.any { it !in 0..255 }) return false
+        return octets[0] == 100 && octets[1] in 64..127
     }
 
     suspend fun probeServer(
