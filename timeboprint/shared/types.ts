@@ -17,6 +17,7 @@ export interface Block {
   calendarName?: string;
   coverUrl?: string;
   lockColor?: boolean;
+  completed?: boolean;
 }
 
 export interface AllDayEvent {

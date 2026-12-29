@@ -76,6 +76,18 @@ describe('reconcileTodoistDay', () => {
     // Newly discovered timed task gets placed with its duration
     expect(out.blocks[1]).toMatchObject({ sourceId: 'newTimed', startMin: 540, endMin: 570 });
   });
+
+  it('preserves locally completed Todoist blocks on the sheet across subsequent syncs', () => {
+    const doc: DayDoc = {
+      ...baseDoc('2026-06-07'),
+      blocks: [
+        { id: 'td:done1', label: 'Finished task', startMin: 540, endMin: 570, color: '#f00', source: 'todoist', sourceId: 'done1', completed: true },
+      ],
+    };
+    const out = reconcileTodoistDay(doc, [], { pendingSourceIds: new Set() });
+    expect(out.blocks).toHaveLength(1);
+    expect(out.blocks[0]).toMatchObject({ sourceId: 'done1', completed: true, startMin: 540, endMin: 570 });
+  });
 });
 
 describe('groupSidebarTasks', () => {

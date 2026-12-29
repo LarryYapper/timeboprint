@@ -59,6 +59,12 @@ export function reconcileTodoistDay(
       continue;
     }
     if (!b.sourceId) continue;
+    if (b.completed) {
+      // Completed Todoist tasks stay on the sheet as a visual record of finished work.
+      presentSourceIds.add(b.sourceId);
+      nextBlocks.push(b);
+      continue;
+    }
     const task = byId.get(b.sourceId);
     if (!task) continue; // completed, deleted, or excluded in Todoist
     if (hidden.has(b.sourceId)) continue;
@@ -157,7 +163,7 @@ export function groupSidebarTasks(
 
   const blockByTaskId = new Map<string, Block>();
   for (const b of doc.blocks) {
-    if (b.source === 'todoist' && b.sourceId) blockByTaskId.set(b.sourceId, b);
+    if (b.source === 'todoist' && b.sourceId && !b.completed) blockByTaskId.set(b.sourceId, b);
   }
   const hiddenSet = new Set(doc.hiddenTodoistIds ?? []);
 

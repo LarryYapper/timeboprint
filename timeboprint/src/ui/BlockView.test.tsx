@@ -74,7 +74,27 @@ describe('BlockView interactions', () => {
 
     await userEvent.click(screen.getByLabelText('Complete Todoist task'));
     expect(api.closeTodoistTask).toHaveBeenCalledWith('task-7');
-    expect(usePlanner.getState().doc!.blocks.some((b) => b.sourceId === 'task-7')).toBe(false);
+    const completedBlock = usePlanner.getState().doc!.blocks.find((b) => b.sourceId === 'task-7');
+    expect(completedBlock).toBeDefined();
+    expect(completedBlock?.completed).toBe(true);
+  });
+
+  it('nudges and resizes a selected block from the mobile move controls in the action bar', async () => {
+    const { container } = render(<Planner />);
+    const blocks = container.querySelectorAll('.block');
+    await userEvent.click(blocks[0] as HTMLElement); // m1: 09:00-10:00
+
+    await userEvent.click(screen.getByLabelText('Move 15 minutes later'));
+    expect(usePlanner.getState().doc!.blocks.find((b) => b.id === 'm1')).toMatchObject({
+      startMin: 9 * 60 + 15,
+      endMin: 10 * 60 + 15,
+    });
+
+    await userEvent.click(screen.getByLabelText('Extend by 15 minutes'));
+    expect(usePlanner.getState().doc!.blocks.find((b) => b.id === 'm1')).toMatchObject({
+      startMin: 9 * 60 + 15,
+      endMin: 10 * 60 + 30,
+    });
   });
 
   it('double-clicking a Todoist block opens it in Todoist Desktop or Web per settings', () => {

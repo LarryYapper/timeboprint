@@ -1140,7 +1140,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
 
       commitDoc(set, next, settings);
 
-      if (updated && updated.source === 'todoist' && updated.sourceId && get().secretsStatus.hasTodoistToken) {
+      if (updated && updated.source === 'todoist' && updated.sourceId && !updated.completed && get().secretsStatus.hasTodoistToken) {
         queueTodoistWrite(updated.sourceId, {
           action: 'schedule',
           date: next.date,
@@ -1164,7 +1164,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
 
       commitDoc(set, next, settings);
 
-      if (updated && updated.source === 'todoist' && updated.sourceId && get().secretsStatus.hasTodoistToken) {
+      if (updated && updated.source === 'todoist' && updated.sourceId && !updated.completed && get().secretsStatus.hasTodoistToken) {
         queueTodoistWrite(updated.sourceId, {
           action: 'schedule',
           date: next.date,
@@ -1192,7 +1192,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
         get().hideCalendarEventForDay(id);
         return;
       }
-      if (target.source === 'todoist' && target.sourceId) {
+      if (target.source === 'todoist' && target.sourceId && !target.completed) {
         get().hideTodoistTaskForDay(target.sourceId);
         return;
       }
@@ -1484,7 +1484,11 @@ export const usePlanner = create<PlannerState>((set, get) => {
       if (doc && snapshotBlock) {
         const nextDoc: DayDoc = {
           ...doc,
-          blocks: doc.blocks.filter((b) => !(b.source === 'todoist' && b.sourceId === taskId)),
+          blocks: doc.blocks.map((b) =>
+            b.source === 'todoist' && b.sourceId === taskId
+              ? { ...b, completed: true }
+              : b,
+          ),
         };
         commitDoc(set, nextDoc, settings);
       }
@@ -1504,10 +1508,15 @@ export const usePlanner = create<PlannerState>((set, get) => {
         }));
         const curDoc = get().doc;
         if (curDoc && originDate && curDoc.date === originDate && snapshotBlock) {
-          const alreadyBack = curDoc.blocks.some((b) => b.source === 'todoist' && b.sourceId === taskId);
-          if (!alreadyBack) {
-            commitDoc(set, { ...curDoc, blocks: [...curDoc.blocks, snapshotBlock] }, get().settings);
-          }
+          const exists = curDoc.blocks.some((b) => b.source === 'todoist' && b.sourceId === taskId);
+          const restoredBlocks = exists
+            ? curDoc.blocks.map((b) =>
+                b.source === 'todoist' && b.sourceId === taskId
+                  ? { ...b, completed: snapshotBlock.completed }
+                  : b,
+              )
+            : [...curDoc.blocks, snapshotBlock];
+          commitDoc(set, { ...curDoc, blocks: restoredBlocks }, get().settings);
         }
       }
     },

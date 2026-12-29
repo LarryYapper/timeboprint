@@ -98,12 +98,20 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
 
   const [rescheduleAnchor, setRescheduleAnchor] = useState<DOMRect | null>(null);
   const [promoteAnchor, setPromoteAnchor] = useState<DOMRect | null>(null);
+  const [touchDragging, setTouchDragging] = useState(false);
 
   const isCalendar = block.source === 'calendar';
   const isTodoist = block.source === 'todoist';
   const isManual = block.source === 'manual';
+  const isCompleted = Boolean(block.completed);
   const ink = isCalendar ? 'var(--ink)' : readableInk(color);
   const hourCount = Math.max(1, endHour - startHour + 1);
+
+  function fmtMin(m: number): string {
+    const h = Math.floor(m / 60);
+    const mm = Math.floor(m % 60);
+    return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
 
   function liveRowHeight(rect: DOMRect): number {
     return rect.height > 0 ? rect.height / hourCount : rowH;
@@ -117,25 +125,80 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
     const startY = e.clientY;
     let didDrag = false;
 
-    // On touch devices, preserve smooth vertical scrolling (pan-y) and select blocks on clean tap.
+    // On touch devices: preserve smooth vertical scrolling (pan-y), tap selects,
+    // and long-press (280ms) activates live drag-to-move with haptic feedback.
     if (e.pointerType === 'touch') {
       if (edge !== 'move') return;
       let moved = false;
-      function onMoveTouch(ev: PointerEvent) {
-        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) moved = true;
+      let dragging = false;
+      let grabOffsetMin = 0;
+
+      const longPressTimer = !isCalendar
+        ? window.setTimeout(() => {
+            if (moved) return;
+            dragging = true;
+            didDrag = true;
+            setTouchDragging(true);
+            if (selected) select(null);
+            try {
+              navigator.vibrate?.(18);
+            } catch {
+              // Ignore unsupported vibration API
+            }
+            const layer = document.querySelector('.blocks');
+            const initialRect = layer?.getBoundingClientRect();
+            const downMin = initialRect
+              ? minutesFromPoint(startX, startY, initialRect, startHour, endHour, liveRowHeight(initialRect))
+              : block.startMin;
+            grabOffsetMin = downMin - block.startMin;
+          }, 280)
+        : null;
+
+      function applyTouchDrag(clientX: number, clientY: number) {
+        const activeLayer = document.querySelector('.blocks');
+        if (!activeLayer) return;
+        const rect = activeLayer.getBoundingClientRect();
+        const pointerMin = minutesFromPoint(clientX, clientY, rect, startHour, endHour, liveRowHeight(rect));
+        move(block.id, { startMin: pointerMin - grabOffsetMin });
       }
+
+      function onMoveTouch(ev: PointerEvent) {
+        if (dragging) {
+          applyTouchDrag(ev.clientX, ev.clientY);
+          return;
+        }
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) {
+          moved = true;
+          if (longPressTimer != null) window.clearTimeout(longPressTimer);
+        }
+      }
+
+      function onRawTouchMove(ev: TouchEvent) {
+        if (!dragging) return;
+        ev.preventDefault();
+        const touch = ev.touches[0];
+        if (touch) applyTouchDrag(touch.clientX, touch.clientY);
+      }
+
       function cleanupTouch() {
+        if (longPressTimer != null) window.clearTimeout(longPressTimer);
+        if (dragging) setTouchDragging(false);
         window.removeEventListener('pointermove', onMoveTouch);
+        window.removeEventListener('touchmove', onRawTouchMove);
         window.removeEventListener('pointerup', onUpTouch);
         window.removeEventListener('pointercancel', cleanupTouch);
       }
+
       function onUpTouch(ev: PointerEvent) {
+        const wasDragging = dragging;
         cleanupTouch();
-        if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) <= 10) {
+        if (!wasDragging && !moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) <= 10) {
           select(selected ? null : block.id);
         }
       }
+
       window.addEventListener('pointermove', onMoveTouch);
+      window.addEventListener('touchmove', onRawTouchMove, { passive: false });
       window.addEventListener('pointerup', onUpTouch);
       window.addEventListener('pointercancel', cleanupTouch);
       return;
@@ -293,7 +356,7 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
           <div
             key={i}
             data-source={block.source}
-            className={`block${isCalendar ? ' block--calendar' : ''}${resolvedCoverUrl ? ' block--book' : ''}${selected ? ' is-selected' : ''}${mergeTop ? ' block--mtop' : ''}${mergeBottom ? ' block--mbot' : ''}${hideLeftPrintBorder ? ' block--mleft' : ''}${thinLeftPrintBorder ? ' block--mleft-thin' : ''}${hideRightPrintBorder ? ' block--mright' : ''}`}
+            className={`block${isCalendar ? ' block--calendar' : ''}${resolvedCoverUrl ? ' block--book' : ''}${isCompleted ? ' block--completed' : ''}${touchDragging ? ' block--dragging' : ''}${selected ? ' is-selected' : ''}${mergeTop ? ' block--mtop' : ''}${mergeBottom ? ' block--mbot' : ''}${hideLeftPrintBorder ? ' block--mleft' : ''}${thinLeftPrintBorder ? ' block--mleft-thin' : ''}${hideRightPrintBorder ? ' block--mright' : ''}`}
             onPointerDown={(e) => startDrag('move', e)}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -332,7 +395,7 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
         <div
           key={idx}
           data-source={block.source}
-          className={`block__label-box${lb.width <= 12.5 + 0.01 ? ' block__label-box--narrow' : ''}${resolvedCoverUrl ? ' block__label-box--book' : ''}${selected ? ' is-selected' : ''}`}
+          className={`block__label-box${lb.width <= 12.5 + 0.01 ? ' block__label-box--narrow' : ''}${resolvedCoverUrl ? ' block__label-box--book' : ''}${isCompleted ? ' block__label-box--completed' : ''}${selected ? ' is-selected' : ''}`}
           style={{
             position: 'absolute',
             top: `calc(var(--row-h) * ${lb.top})`,
@@ -351,6 +414,9 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
                   alt=""
                   draggable={false}
                 />
+              )}
+              {isCompleted && (
+                <span className="block__done-check" aria-hidden="true">✓</span>
               )}
               {isTodoist && block.sourceId && refNumber != null && (
                 <span className="block__ref">#{refNumber}</span>
@@ -375,119 +441,203 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
-          {isCalendar && (
-            <button
-              type="button"
-              className="block-bar__btn"
-              aria-label={t.hideAria(block.label)}
-              title={t.hideFromSheetTitle}
-              onClick={() => hideCalendar(block.id)}
-            >
-              <HideIcon /> {t.hideToday}
-            </button>
+          {!isCalendar && (
+            <div className="block-bar__move-row">
+              <span className="block-bar__time">
+                {fmtMin(block.startMin)}–{fmtMin(block.endMin)}
+              </span>
+              <div className="block-bar__nudge-group">
+                <button
+                  type="button"
+                  className="block-bar__nudge"
+                  aria-label="Move 1 hour earlier"
+                  onClick={() => move(block.id, { startMin: block.startMin - 60 })}
+                >
+                  −1h
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__nudge"
+                  aria-label="Move 15 minutes earlier"
+                  onClick={() => move(block.id, { startMin: block.startMin - 15 })}
+                >
+                  −15m
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__nudge"
+                  aria-label="Move 15 minutes later"
+                  onClick={() => move(block.id, { startMin: block.startMin + 15 })}
+                >
+                  +15m
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__nudge"
+                  aria-label="Move 1 hour later"
+                  onClick={() => move(block.id, { startMin: block.startMin + 60 })}
+                >
+                  +1h
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__nudge"
+                  aria-label="Shorten by 15 minutes"
+                  onClick={() => resize(block.id, { endMin: block.endMin - 15 })}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__nudge"
+                  aria-label="Extend by 15 minutes"
+                  onClick={() => resize(block.id, { endMin: block.endMin + 15 })}
+                >
+                  +
+                </button>
+              </div>
+            </div>
           )}
-          {isTodoist && block.sourceId && (
-            <>
-              <button
-                type="button"
-                className="block-bar__btn block-bar__btn--ok"
-                aria-label={t.completeAria(block.label)}
-                title={t.completeInTodoistTitle}
-                onClick={() => void completeTodoist(block.sourceId!)}
-              >
-                <CheckIcon /> {t.doneBtn}
-              </button>
-              <button
-                type="button"
-                className="block-bar__btn"
-                aria-label={t.openTodoistAria(block.label)}
-                title={t.openInTodoistTitle}
-                onClick={() => openTodoistTask(block.sourceId!, todoistOpenTarget)}
-              >
-                <PaperclipIcon />
-              </button>
-              <button
-                type="button"
-                className="block-bar__btn"
-                aria-label={t.unscheduleAria(block.label)}
-                title={t.returnToSidebarTitle}
-                onClick={() => unschedule(block.id)}
-              >
-                <UnscheduleIcon />
-              </button>
-              <button
-                type="button"
-                className="block-bar__btn"
-                aria-label={t.rescheduleAria(block.label)}
-                title={t.rescheduleDueTitle}
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setRescheduleAnchor((cur) => (cur ? null : rect));
-                }}
-              >
-                <TomorrowIcon />
-              </button>
+          <div className="block-bar__actions">
+            {isCalendar && (
               <button
                 type="button"
                 className="block-bar__btn"
                 aria-label={t.hideAria(block.label)}
-                title={t.hideBlockTitle}
-                onClick={() => hideTodoist(block.sourceId!)}
+                title={t.hideFromSheetTitle}
+                onClick={() => hideCalendar(block.id)}
               >
-                <HideIcon />
+                <HideIcon /> {t.hideToday}
               </button>
-              {hasToken && (
+            )}
+            {isTodoist && block.sourceId && isCompleted && (
+              <>
+                <span className="block-bar__done-badge">
+                  <CheckIcon /> {t.doneBtn}
+                </span>
+                <button
+                  type="button"
+                  className="block-bar__btn"
+                  aria-label={t.openTodoistAria(block.label)}
+                  title={t.openInTodoistTitle}
+                  onClick={() => openTodoistTask(block.sourceId!, todoistOpenTarget)}
+                >
+                  <PaperclipIcon />
+                </button>
                 <button
                   type="button"
                   className="block-bar__btn block-bar__btn--danger"
-                  aria-label={t.deleteTodoistAria(block.label)}
-                  title={t.deleteInTodoistTitle}
-                  onClick={() => void deleteTodoist(block.sourceId!)}
+                  aria-label={t.deleteAria(block.label)}
+                  title={t.deleteBlockTitle}
+                  onClick={() => remove(block.id)}
                 >
-                  <TrashIcon />
+                  <TrashIcon /> {t.deleteBtn}
                 </button>
-              )}
-            </>
-          )}
-          {!isCalendar && !isTodoist && (
-            <>
-              {isManual && hasToken && (
+              </>
+            )}
+            {isTodoist && block.sourceId && !isCompleted && (
+              <>
                 <button
                   type="button"
                   className="block-bar__btn block-bar__btn--ok"
-                  aria-label={t.addTodoistAria(block.label)}
-                  title={t.addToTodoistTitle}
+                  aria-label={t.completeAria(block.label)}
+                  title={t.completeInTodoistTitle}
+                  onClick={() => void completeTodoist(block.sourceId!)}
+                >
+                  <CheckIcon /> {t.doneBtn}
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__btn"
+                  aria-label={t.openTodoistAria(block.label)}
+                  title={t.openInTodoistTitle}
+                  onClick={() => openTodoistTask(block.sourceId!, todoistOpenTarget)}
+                >
+                  <PaperclipIcon />
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__btn"
+                  aria-label={t.unscheduleAria(block.label)}
+                  title={t.returnToSidebarTitle}
+                  onClick={() => unschedule(block.id)}
+                >
+                  <UnscheduleIcon />
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__btn"
+                  aria-label={t.rescheduleAria(block.label)}
+                  title={t.rescheduleDueTitle}
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
-                    setPromoteAnchor((cur) => (cur ? null : rect));
+                    setRescheduleAnchor((cur) => (cur ? null : rect));
                   }}
                 >
-                  <ScheduleIcon /> {t.todoistBtn}
+                  <TomorrowIcon />
                 </button>
-              )}
-              <button
-                type="button"
-                className="block-bar__btn"
-                aria-label={t.renameAria(block.label)}
-                title={t.renameBlockTitle}
-                onClick={() => {
-                  const next = window.prompt(t.promptLabel, block.label);
-                  if (next != null && next.trim()) edit(block.id, { label: next.trim() });
-                }}
-              >
-                <EditIcon /> {t.renameBtn}
-              </button>
-              <button
-                type="button"
-                className="block-bar__btn block-bar__btn--danger"
-                aria-label={t.deleteAria(block.label)}
-                title={t.deleteBlockTitle}
-                onClick={() => remove(block.id)}
-              >
-                <TrashIcon /> {t.deleteBtn}
-              </button>
-            </>
-          )}
+                <button
+                  type="button"
+                  className="block-bar__btn"
+                  aria-label={t.hideAria(block.label)}
+                  title={t.hideBlockTitle}
+                  onClick={() => hideTodoist(block.sourceId!)}
+                >
+                  <HideIcon />
+                </button>
+                {hasToken && (
+                  <button
+                    type="button"
+                    className="block-bar__btn block-bar__btn--danger"
+                    aria-label={t.deleteTodoistAria(block.label)}
+                    title={t.deleteInTodoistTitle}
+                    onClick={() => void deleteTodoist(block.sourceId!)}
+                  >
+                    <TrashIcon />
+                  </button>
+                )}
+              </>
+            )}
+            {!isCalendar && !isTodoist && (
+              <>
+                {isManual && hasToken && (
+                  <button
+                    type="button"
+                    className="block-bar__btn block-bar__btn--ok"
+                    aria-label={t.addTodoistAria(block.label)}
+                    title={t.addToTodoistTitle}
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setPromoteAnchor((cur) => (cur ? null : rect));
+                    }}
+                  >
+                    <ScheduleIcon /> {t.todoistBtn}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="block-bar__btn"
+                  aria-label={t.renameAria(block.label)}
+                  title={t.renameBlockTitle}
+                  onClick={() => {
+                    const next = window.prompt(t.promptLabel, block.label);
+                    if (next != null && next.trim()) edit(block.id, { label: next.trim() });
+                  }}
+                >
+                  <EditIcon /> {t.renameBtn}
+                </button>
+                <button
+                  type="button"
+                  className="block-bar__btn block-bar__btn--danger"
+                  aria-label={t.deleteAria(block.label)}
+                  title={t.deleteBlockTitle}
+                  onClick={() => remove(block.id)}
+                >
+                  <TrashIcon /> {t.deleteBtn}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
 
