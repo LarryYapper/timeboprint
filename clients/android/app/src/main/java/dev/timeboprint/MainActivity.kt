@@ -1,6 +1,11 @@
 package dev.timeboprint
 
 import android.app.UiModeManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
@@ -10,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.lifecycleScope
 import dev.timeboprint.data.UpdateChecker
 import dev.timeboprint.ui.TimeboViewModel
 import dev.timeboprint.ui.phone.PhoneConnectScreen
@@ -33,11 +42,74 @@ import dev.timeboprint.ui.theme.TimeboColors
 import dev.timeboprint.ui.theme.TimeboTheme
 import dev.timeboprint.ui.theme.TimeboWordmark
 import dev.timeboprint.ui.tv.TvPomodoroScreen
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val viewModel: TimeboViewModel by viewModels()
     private var isTvDevice: Boolean = false
+    private var pendingInstallApkFile: File? = null
+
+    private val unknownSourcesLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val apk = pendingInstallApkFile ?: return@registerForActivityResult
+        if (UpdateChecker.canRequestPackageInstalls(this)) {
+            pendingInstallApkFile = null
+            launchPackageInstaller(apk)
+        } else {
+            Toast.makeText(
+                this,
+                "Enable 'Allow from this source' to install updates directly in-app.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    private val installStatusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val status = intent.getIntExtra(
+                PackageInstaller.EXTRA_STATUS,
+                PackageInstaller.STATUS_FAILURE,
+            )
+            when (status) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    val confirmIntent = IntentCompat.getParcelableExtra(
+                        intent,
+                        Intent.EXTRA_INTENT,
+                        Intent::class.java,
+                    )
+                    if (confirmIntent != null) {
+                        runCatching { startActivity(confirmIntent) }.onFailure {
+                            fallbackFileProviderInstall()
+                        }
+                    } else {
+                        fallbackFileProviderInstall()
+                    }
+                }
+                PackageInstaller.STATUS_SUCCESS -> {
+                    pendingInstallApkFile?.delete()
+                    pendingInstallApkFile = null
+                    Toast.makeText(
+                        this@MainActivity,
+                        "TimeboPrint updated!",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                    // User tapped Cancel on the system update prompt.
+                }
+                else -> {
+                    val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                    Toast.makeText(
+                        this@MainActivity,
+                        message?.takeIf { it.isNotBlank() } ?: "In-app install failed (code $status).",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -45,6 +117,13 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+
+        ContextCompat.registerReceiver(
+            this,
+            installStatusReceiver,
+            IntentFilter(UpdateChecker.installStatusAction(this)),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
 
         isTvDevice = (getSystemService(UI_MODE_SERVICE) as? UiModeManager)?.currentModeType ==
             Configuration.UI_MODE_TYPE_TELEVISION
@@ -129,6 +208,7 @@ class MainActivity : ComponentActivity() {
                             onAttemptFailover = viewModel::attemptFailoverReconnect,
                             onWebViewOffline = viewModel::markOfflineFromWebView,
                             onWebViewOnline = viewModel::markOnlineFromWebView,
+                            onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
                             onDownloadUpdate = { viewModel.downloadUpdateApk(::installDownloadedApk) },
                             onDismissUpdate = viewModel::dismissUpdateBanner,
                         )
@@ -136,6 +216,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(installStatusReceiver) }
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -146,17 +231,34 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun installDownloadedApk(apkFile: File) {
+        pendingInstallApkFile = apkFile
         if (!UpdateChecker.canRequestPackageInstalls(this)) {
             Toast.makeText(
                 this,
-                "Allow 'Install unknown apps' for TimeboPrint, then tap Download & Install again.",
+                "Allow 'Install unknown apps' for TimeboPrint — the update will resume automatically.",
                 Toast.LENGTH_LONG,
             ).show()
-            runCatching { startActivity(UpdateChecker.buildUnknownSourcesSettingsIntent(this)) }
+            runCatching {
+                unknownSourcesLauncher.launch(UpdateChecker.buildUnknownSourcesSettingsIntent(this))
+            }
             return
         }
+        launchPackageInstaller(apkFile)
+    }
+
+    private fun launchPackageInstaller(apkFile: File) {
+        lifecycleScope.launch {
+            val result = UpdateChecker.installApkViaPackageInstaller(this@MainActivity, apkFile)
+            result.onFailure {
+                fallbackFileProviderInstall(apkFile)
+            }
+        }
+    }
+
+    private fun fallbackFileProviderInstall(apkFile: File? = pendingInstallApkFile) {
+        val file = apkFile ?: return
         runCatching {
-            startActivity(UpdateChecker.buildInstallApkIntent(this, apkFile))
+            startActivity(UpdateChecker.buildInstallApkIntent(this, file))
         }.onFailure { err ->
             Toast.makeText(
                 this,
