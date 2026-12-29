@@ -1291,6 +1291,16 @@ private fun TvFreeTimeHero(
     val hhmm = remember(wallTime) { "%02d:%02d".format(wallTime.hour, wallTime.minute) }
     val showClockSeconds = secondsDisplayMode == SecondsDisplayMode.ALWAYS
     val ss = remember(wallTime) { ":%02d".format(wallTime.second) }
+    val hasCountdownToNext = nextBlock != null && nextStartsInSec != null
+    val countdownToNextText = if (hasCountdownToNext) {
+        TvCountdownInterpolator.formatDisplayCountdown(
+            totalSec = nextStartsInSec!!,
+            mode = secondsDisplayMode,
+        )
+    } else {
+        ""
+    }
+    val isCompactCountdown = countdownToNextText.length >= 7
 
     val resolvedMedia = remember(baseUrl, todayMedia) {
         todayMedia.take(5).mapNotNull { item ->
@@ -1307,44 +1317,72 @@ private fun TvFreeTimeHero(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = if (isCzech) "VOLNÝ ČAS" else "FREE TIME",
+            text = when {
+                hasCountdownToNext && isCzech -> "VOLNÝ ČAS · DALŠÍ BLOK ZA"
+                hasCountdownToNext -> "FREE TIME · NEXT BLOCK IN"
+                isCzech -> "VOLNÝ ČAS"
+                else -> "FREE TIME"
+            },
             color = TimeboColors.Secondary,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 2.2.sp,
         )
 
-        Row(verticalAlignment = Alignment.Bottom) {
+        if (hasCountdownToNext) {
             Text(
-                text = hhmm,
+                text = countdownToNextText,
                 color = TimeboColors.Ivory,
                 style = TextStyle(
-                    fontSize = if (isMinimal) 136.sp else 118.sp,
-                    lineHeight = if (isMinimal) 140.sp else 122.sp,
+                    fontSize = when {
+                        isMinimal && isCompactCountdown -> 110.sp
+                        isMinimal -> 132.sp
+                        isCompactCountdown -> 96.sp
+                        else -> 118.sp
+                    },
+                    lineHeight = when {
+                        isMinimal && isCompactCountdown -> 114.sp
+                        isMinimal -> 136.sp
+                        isCompactCountdown -> 100.sp
+                        else -> 122.sp
+                    },
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-3.5).sp,
+                    letterSpacing = (-3.2).sp,
                     fontFeatureSettings = "tnum",
                 ),
+                maxLines = 1,
+                softWrap = false,
             )
-            if (showClockSeconds) {
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = ss,
-                    color = TimeboColors.Muted,
+                    text = hhmm,
+                    color = TimeboColors.Ivory,
                     style = TextStyle(
-                        fontSize = 40.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = if (isMinimal) 136.sp else 118.sp,
+                        lineHeight = if (isMinimal) 140.sp else 122.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-3.5).sp,
                         fontFeatureSettings = "tnum",
                     ),
-                    modifier = Modifier.padding(bottom = 18.dp),
                 )
+                if (showClockSeconds) {
+                    Text(
+                        text = ss,
+                        color = TimeboColors.Muted,
+                        style = TextStyle(
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        modifier = Modifier.padding(bottom = 18.dp),
+                    )
+                }
             }
         }
 
         if (nextBlock != null) {
             val nextColor = parseBlockColor(nextBlock.color, TimeboColors.Ochre)
-            val startsLabel = nextStartsInSec?.let {
-                TvCountdownInterpolator.formatStartsIn(it, isCzech)
-            }.orEmpty()
             val prefix = if (isCzech) "Další" else "Up next"
 
             Row(
@@ -1357,17 +1395,7 @@ private fun TvFreeTimeHero(
                         .background(nextColor, CircleShape),
                 )
                 Text(
-                    text = buildString {
-                        append(prefix)
-                        if (startsLabel.isNotBlank()) {
-                            append(" ")
-                            append(startsLabel)
-                        }
-                        append(" · ")
-                        append(nextBlock.startTime)
-                        append(" ")
-                        append(nextBlock.label)
-                    },
+                    text = "$prefix · ${nextBlock.startTime} ${nextBlock.label}",
                     color = TimeboColors.Ivory.copy(alpha = 0.92f),
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Medium,

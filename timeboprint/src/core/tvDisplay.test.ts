@@ -242,6 +242,77 @@ describe('core/tvDisplay', () => {
     expect(state.birthdays).toEqual({ today: ['Eva'], tomorrow: ['Petr'] });
   });
 
+  it('treats 00:00-06:00 as continuous overnight sleep when Spánek covers 23:00-24:00 and 06:00-07:00', () => {
+    const doc = makeDoc([
+      { id: 'sleep-am', label: 'Spánek', startMin: 360, endMin: 420, color: '#d4be87', source: 'skeleton' },
+      { id: 'morning', label: 'Ranní rutina', startMin: 420, endMin: 480, color: '#e85e4b', source: 'skeleton' },
+      { id: 'sleep-pm', label: 'Spánek', startMin: 1380, endMin: 1440, color: '#d4be87', source: 'skeleton' },
+    ]);
+
+    // 00:30 -> inside overnight sleep 23:00-07:00 (1h30 elapsed, 6h30 remaining, next block is 07:00 Ranní rutina)
+    const at0030 = buildTvNowState(doc, DEFAULT_SETTINGS, 30 * 60, ISO);
+    expect(at0030.currentBlock).toMatchObject({
+      label: 'Spánek',
+      startTime: '23:00',
+      endTime: '07:00',
+      durationMin: 480,
+      elapsedSec: 90 * 60,
+      remainingSec: 390 * 60,
+      totalSec: 480 * 60,
+    });
+    expect(at0030.nextBlock?.id).toBe('morning');
+
+    // 23:15 -> also shows full 23:00-07:00 overnight sleep window (15m elapsed, 7h45 remaining)
+    const at2315 = buildTvNowState(doc, DEFAULT_SETTINGS, 23 * 3600 + 15 * 60, ISO);
+    expect(at2315.currentBlock).toMatchObject({
+      label: 'Spánek',
+      startTime: '23:00',
+      endTime: '07:00',
+      durationMin: 480,
+      elapsedSec: 15 * 60,
+      remainingSec: 465 * 60,
+      totalSec: 480 * 60,
+    });
+  });
+
+  it('excludes airing/hiatus shows from settings fallback and respects hasResolvedMedia', () => {
+    const doc = makeDoc([]); // 2026-12-29 is Tuesday (ISO weekday 2)
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      tvShows: [
+        {
+          id: 'airing-hiatus',
+          tmdbId: 1,
+          name: 'SNL',
+          posterPath: '/snl.jpg',
+          runtimeMin: 60,
+          mode: 'airing' as const,
+          weekdays: [2 as const],
+          airOffsetDays: 0,
+        },
+        {
+          id: 'lib-active',
+          tmdbId: 2,
+          name: 'Severance',
+          posterPath: '/sev.jpg',
+          runtimeMin: 50,
+          mode: 'library' as const,
+          weekdays: [2 as const],
+          airOffsetDays: 0,
+        },
+      ],
+    };
+
+    const withoutResolved = buildTvNowState(doc, settings, 12 * 3600, ISO);
+    expect(withoutResolved.todayMedia.map((m) => m.title)).toEqual(['Severance']);
+
+    const withResolvedEmpty = buildTvNowState(doc, settings, 12 * 3600, ISO, {
+      extraMedia: [],
+      hasResolvedMedia: true,
+    });
+    expect(withResolvedEmpty.todayMedia).toEqual([]);
+  });
+
   it('parses nowMin and nowSec query parameters cleanly', () => {
     expect(parseTvNowSecOfDay({ nowSec: '36045', defaultSecOfDay: 0 })).toBe(36045);
     expect(parseTvNowSecOfDay({ nowMin: '600', defaultSecOfDay: 0 })).toBe(36000);
