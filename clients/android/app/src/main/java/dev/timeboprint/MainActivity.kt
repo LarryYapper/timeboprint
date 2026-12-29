@@ -200,6 +200,7 @@ class MainActivity : ComponentActivity() {
                             onToggleOledShift = viewModel::setOledShiftEnabled,
                             onOpenServerConnection = viewModel::openConnectionSetup,
                             onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                            onCheckUpdatesSilent = { viewModel.checkForUpdates(silent = true) },
                             onDownloadUpdate = { viewModel.downloadUpdateApk(::installDownloadedApk) },
                         )
                     }

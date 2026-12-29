@@ -20,7 +20,7 @@ val resolvedVersionName = System.getenv("TIMEBOPRINT_VERSION_NAME")
     ?.trim()
     ?.removePrefix("v")
     ?.takeIf { it.isNotEmpty() }
-    ?: "2.1.1"
+    ?: "2.1.2"
 
 val resolvedVersionCode = System.getenv("TIMEBOPRINT_VERSION_CODE")
     ?.trim()

@@ -157,6 +157,19 @@ export function createAppServer(opts?: {
   const tvBirthdayCache = new Map<string, { data: TvBirthdaysDTO; fetchedAt: number }>();
   const tvMediaCache = new Map<string, { items: TvMediaItemDTO[]; fetchedAt: number }>();
   const tvWarmInFlight = new Set<string>();
+  const tvEventClients = new Set<http.ServerResponse>();
+
+  function broadcastTvEvent(event: 'schedule-changed' | 'app-update', payload: Record<string, unknown> = {}) {
+    if (tvEventClients.size === 0) return;
+    const frame = `event: ${event}\ndata: ${JSON.stringify({ ...payload, at: Date.now() })}\n\n`;
+    for (const client of Array.from(tvEventClients)) {
+      try {
+        client.write(frame);
+      } catch {
+        tvEventClients.delete(client);
+      }
+    }
+  }
 
   function cacheCalendarBirthdays(
     date: string,
@@ -245,7 +258,7 @@ export function createAppServer(opts?: {
     try {
       if (
         method === 'OPTIONS'
-        && (pathname === '/api/health' || pathname === '/api/tv/now' || pathname === '/api/network/info')
+        && (pathname === '/api/health' || pathname === '/api/tv/now' || pathname === '/api/tv/events' || pathname === '/api/network/info')
       ) {
         res.writeHead(204, CORS_GET_HEADERS);
         res.end();
@@ -326,10 +339,43 @@ export function createAppServer(opts?: {
         return;
       }
 
+      if (pathname === '/api/tv/events' && method === 'GET') {
+        res.writeHead(200, {
+          ...CORS_GET_HEADERS,
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-store, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        res.write(`event: connected\ndata: ${JSON.stringify({ at: Date.now() })}\n\n`);
+        tvEventClients.add(res);
+
+        const heartbeat = setInterval(() => {
+          try {
+            res.write(': keepalive\n\n');
+          } catch {
+            clearInterval(heartbeat);
+            tvEventClients.delete(res);
+          }
+        }, 25_000);
+        heartbeat.unref?.();
+
+        const cleanup = () => {
+          clearInterval(heartbeat);
+          tvEventClients.delete(res);
+        };
+        req.on('close', cleanup);
+        res.on('close', cleanup);
+        return;
+      }
+
       if (pathname === '/api/app/update-check' && method === 'GET') {
         const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
         const currentVersion = await readAppVersion(APP_ROOT);
         const result = await checkForAppUpdate(currentVersion, { force });
+        if (result.updateAvailable) {
+          broadcastTvEvent('app-update', { version: result.latestVersion });
+        }
         sendJson(res, 200, result);
         return;
       }
@@ -357,6 +403,7 @@ export function createAppServer(opts?: {
         if (method === 'PUT') {
           const body = await readJsonBody<DayDoc>(req);
           const saved = await store.saveDay({ ...body, date });
+          broadcastTvEvent('schedule-changed', { date, reason: 'day-saved' });
           sendJson(res, 200, saved);
           return;
         }
@@ -365,6 +412,7 @@ export function createAppServer(opts?: {
       if (pathname === '/api/settings' && method === 'PUT') {
         const patch = await readJsonBody<Partial<Settings>>(req);
         const saved = await store.saveSettings(patch);
+        broadcastTvEvent('schedule-changed', { reason: 'settings-saved' });
         sendJson(res, 200, saved);
         return;
       }

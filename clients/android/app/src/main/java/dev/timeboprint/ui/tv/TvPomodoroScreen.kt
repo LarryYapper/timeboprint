@@ -131,9 +131,10 @@ private val OLED_ORBIT_DP = listOf(
     0 to -4,
 )
 
-private const val POLL_INTERVAL_MS = 15_000L
+private const val POLL_INTERVAL_MS = 30_000L
+private const val UPDATE_POLL_INTERVAL_MS = 3_600_000L
 private const val OLED_SHIFT_INTERVAL_MS = 120_000L
-private const val STALE_THRESHOLD_MS = 45_000L
+private const val STALE_THRESHOLD_MS = 65_000L
 
 private data class TransitionCueBanner(
     val eyebrow: String,
@@ -162,6 +163,7 @@ fun TvPomodoroScreen(
     onToggleOledShift: (Boolean) -> Unit,
     onOpenServerConnection: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onCheckUpdatesSilent: () -> Unit = {},
     onDownloadUpdate: () -> Unit,
 ) {
     val rootView = LocalView.current
@@ -200,12 +202,31 @@ fun TvPomodoroScreen(
         }
     }
 
-    // Periodic 15-second /api/tv/now polling
+    // Real-time SSE push stream from PC server: instant TV refresh on schedule edits & app update pushes
+    LaunchedEffect(state.activeUrl) {
+        if (state.activeUrl.isBlank()) return@LaunchedEffect
+        TimeboApiClient.streamTvEvents(state.activeUrl).collect { event ->
+            when (event) {
+                "schedule-changed" -> onRefreshNow()
+                "app-update" -> onCheckUpdatesSilent()
+            }
+        }
+    }
+
+    // Periodic fallback /api/tv/now polling (30s) alongside instant SSE push
     LaunchedEffect(state.activeUrl) {
         if (state.activeUrl.isBlank()) return@LaunchedEffect
         while (true) {
             onRefreshNow()
             delay(POLL_INTERVAL_MS)
+        }
+    }
+
+    // Periodic silent check for new Android TV releases (every 60 minutes)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(UPDATE_POLL_INTERVAL_MS)
+            onCheckUpdatesSilent()
         }
     }
 
@@ -776,6 +797,7 @@ fun TvPomodoroDisplayContent(
             // Zone 3: Bottom Horizon Dock (~104dp) — hidden in Calm Minimal mode
             if (!isMinimal) {
                 TvBottomHorizonDock(
+                    isFreeTime = interpolated?.currentBlock == null,
                     nextBlock = interpolated?.nextBlock,
                     nextStartsInSec = interpolated?.nextStartsInSec,
                     upcomingAfterNext = interpolated?.upcomingAfterNext.orEmpty(),
@@ -1543,12 +1565,84 @@ private fun TvLoadingOrOfflineHero(
 
 @Composable
 private fun TvBottomHorizonDock(
+    isFreeTime: Boolean,
     nextBlock: TvNextBlock?,
     nextStartsInSec: Int?,
     upcomingAfterNext: List<TvNextBlock>,
     quote: String,
     isCzech: Boolean,
 ) {
+    // In Free Time, the center hero already shows the next block & countdown — avoid duplicating it here.
+    if (isFreeTime) {
+        val upcoming = upcomingAfterNext.take(4)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (upcoming.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(TimeboColors.Card.copy(alpha = 0.72f))
+                        .border(1.dp, TimeboColors.Border, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 22.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                ) {
+                    Text(
+                        text = if (isCzech) "POZDĚJI" else "LATER",
+                        color = TimeboColors.Muted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                    )
+                    upcoming.forEach { item ->
+                        val dotColor = parseBlockColor(item.color, TimeboColors.Secondary)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Text(
+                                text = item.startTime,
+                                color = TimeboColors.Secondary,
+                                style = TextStyle(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(dotColor, CircleShape),
+                            )
+                            Text(
+                                text = item.label,
+                                color = TimeboColors.Ivory.copy(alpha = 0.88f),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            } else if (quote.isNotBlank()) {
+                Text(
+                    text = "“$quote”",
+                    color = TimeboColors.Muted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
