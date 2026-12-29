@@ -18,6 +18,17 @@ import type {
   UpdateCheckResponse,
 } from '../../shared/types.ts';
 
+export interface NetworkInfoResponse {
+  port: number;
+  hostname: string;
+  lanAccessEnabled: boolean;
+  lanIps?: string[];
+  lanUrls: string[];
+  tailscaleIp?: string | null;
+  tailscaleUrl: string | null;
+  discoveryPort: number;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -169,6 +180,10 @@ export const api = {
 
   checkForUpdate(force = false): Promise<UpdateCheckResponse> {
     return request<UpdateCheckResponse>(`/api/app/update-check${force ? '?force=1' : ''}`);
+  },
+
+  getNetworkInfo(): Promise<NetworkInfoResponse> {
+    return request<NetworkInfoResponse>('/api/network/info');
   },
 
   getTvWeeklySchedule(date?: string): Promise<TvWeeklyResponse> {

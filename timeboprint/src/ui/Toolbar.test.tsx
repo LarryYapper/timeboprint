@@ -69,9 +69,13 @@ describe('Toolbar', () => {
     expect(usePlanner.getState().doc?.date).not.toBe('2026-06-03');
   });
 
-  it('opens the block creator via the Q keyboard shortcut', async () => {
+  it('opens the block creator via the Q keyboard shortcut and Quick Add toolbar icon button', async () => {
     render(<Toolbar />);
     await userEvent.keyboard('q');
+    expect(usePlanner.getState().creator?.startMin).toBe(6 * 60);
+
+    usePlanner.getState().cancelCreator();
+    await userEvent.click(screen.getByRole('button', { name: 'Quick Add' }));
     expect(usePlanner.getState().creator?.startMin).toBe(6 * 60);
   });
 
