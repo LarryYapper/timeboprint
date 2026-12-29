@@ -7,6 +7,9 @@
   --fs-micro: 10.5px;
   --tracking-caps: 0.12em;
 
+  --mobile-header-h: 48px;
+  --mobile-nav-h: 58px;
+
   /* Warm Swiss Editorial Light: pure white paper on warm neutral studio desk, crisp ink */
   --ink: #141311;
   --ink-2: #57534e;
@@ -15,14 +18,43 @@
   --surface-subtle: #faf9f6;
   --desk: #f3f1ec;
   --line: #e5e2dc;
+  --line-strong: #cfc9be;
   --line-frame: #181715;
   --line-quarter: #efede8;
 
   --accent: #181715;
+  --accent-hover: #2c2a26;
   --accent-contrast: #ffffff;
   --accent-signature: #e05a47;
+
+  /* Calendar read-only block surface (screen) */
+  --cal-bg: #f5f3ee;
+  --cal-border: #d8d3ca;
+
+  /* Semantic status tokens (light) */
+  --ok-bg: #f0fdf4;
+  --ok-bg-hover: #dcfce7;
+  --ok-border: #bbf7d0;
+  --ok-ink: #166534;
+
+  --warn-bg: #fffbeb;
+  --warn-bg-hover: #fef3c7;
+  --warn-border: #f59e0b;
+  --warn-soft-border: #fde68a;
+  --warn-ink: #92400e;
+
+  --err-bg: #fef2f2;
+  --err-bg-hover: #fee2e2;
+  --err-border: #fecaca;
+  --err-ink: #b91c1c;
+
+  --teal-bg: #f0fdfa;
+  --teal-border: #588985;
+  --teal-ink: #115e59;
+
   --radius: 4px;
   --shadow-sheet: 0 1px 4px rgba(20, 19, 17, 0.06), 0 8px 24px rgba(20, 19, 17, 0.04);
+  --shadow-nav: 0 -2px 12px rgba(20, 19, 17, 0.06);
 }
 
 :root[data-theme='dark'] {
@@ -35,13 +67,41 @@
   --surface-subtle: #22201d;
   --desk: #141311;
   --line: rgba(244, 240, 230, 0.11);
+  --line-strong: rgba(244, 240, 230, 0.22);
   --line-frame: rgba(244, 240, 230, 0.28);
   --line-quarter: rgba(244, 240, 230, 0.06);
 
   --accent: #f4f0e6;
+  --accent-hover: #e4dfd2;
   --accent-contrast: #141311;
   --accent-signature: #e05a47;
+
+  --cal-bg: #262420;
+  --cal-border: rgba(244, 240, 230, 0.16);
+
+  /* Semantic status tokens (warm obsidian dark) */
+  --ok-bg: rgba(34, 197, 94, 0.14);
+  --ok-bg-hover: rgba(34, 197, 94, 0.22);
+  --ok-border: rgba(74, 222, 128, 0.32);
+  --ok-ink: #86efac;
+
+  --warn-bg: rgba(245, 158, 11, 0.14);
+  --warn-bg-hover: rgba(245, 158, 11, 0.22);
+  --warn-border: rgba(251, 191, 36, 0.42);
+  --warn-soft-border: rgba(251, 191, 36, 0.28);
+  --warn-ink: #fcd34d;
+
+  --err-bg: rgba(239, 68, 68, 0.15);
+  --err-bg-hover: rgba(239, 68, 68, 0.24);
+  --err-border: rgba(248, 113, 113, 0.36);
+  --err-ink: #fca5a5;
+
+  --teal-bg: rgba(88, 137, 133, 0.2);
+  --teal-border: rgba(118, 166, 161, 0.48);
+  --teal-ink: #99dbd4;
+
   --shadow-sheet: 0 2px 10px rgba(0, 0, 0, 0.45), 0 14px 36px rgba(0, 0, 0, 0.35);
+  --shadow-nav: 0 -2px 14px rgba(0, 0, 0, 0.36);
 }
 
 @media print {

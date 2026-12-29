@@ -509,6 +509,45 @@ const cs = {
   todoistTokenRejectedError: 'Todoist odmítl API token. Zkontrolujte jej v Nastavení.',
   todoistSyncFailedError: 'Synchronizace s Todoistem se nezdařila.',
   wellbeingTimelineAria: 'Přehled dne — jídlo, pauzy a upozornění',
+
+  // Mobile Web navigation & summary
+  mobileNavAria: 'Mobilní navigace',
+  mobileTabDay: 'Den',
+  mobileTabTasks: 'Úkoly',
+  mobileTabMedia: 'Média',
+  mobileTabMediaFull: 'Média & Souhrn',
+  mobileQuickAddFab: 'Přidat blok',
+  mobileSummaryHeading: 'Souhrn dne',
+  mobileSummaryNoItems: 'Dnes nejsou naplánované žádné knihy, seriály, filmy ani narozeniny.',
+  mobileSummaryQuickWakeUp: 'Rychlé přeplánování od probuzení',
+  mobileBooksHeading: 'Rozečtené knihy',
+  mobileBooksSchedule15m: '+ 15 min',
+  mobileBooksManage: 'Spravovat knihy',
+  mobileWatchHeading: 'Dnešní seriály & filmy',
+  mobileTvManage: 'Spravovat TV',
+  mobileMoviesManage: 'Spravovat filmy',
+  mobileUpcomingHeading: 'Události & narozeniny',
+  mobileBlockTimeRange: (start: string, end: string) => `${start} – ${end}`,
+  mobileTapToSchedule: 'Klepnutím naplánujete',
+
+  // Companion pairing (Phone & Android TV)
+  companionHeading: 'Telefon & Android TV',
+  companionHint: 'Otevřete TimeboPrint na mobilu ve stejné Wi-Fi (nebo přes Tailscale) a spárujte Android TV jako čistý Pomodoro displej bez rušivých prvků.',
+  companionLanLabel: 'Domácí síť (LAN)',
+  companionTailscaleLabel: 'Tailscale (vzdálený přístup)',
+  companionFallbackLabel: 'Aktuální adresa',
+  companionCopyBtn: 'Kopírovat',
+  companionCopiedBtn: 'Zkopírováno',
+  companionQrFor: (url: string) => `QR kód pro ${url}`,
+  companionQrHint: 'Naskenujte fotoaparátem telefonu nebo v aplikaci TimeboPrint Android.',
+  companionQrSourceLan: 'LAN',
+  companionQrSourceTailscale: 'Tailscale',
+  companionTvNoteTitle: 'Android TV Pomodoro displej',
+  companionTvNoteDesc: (port: number) =>
+    `Aplikace TimeboPrint pro Android TV tento počítač najde automaticky v domácí síti (UDP port ${port}). Zobrazuje aktuální blok, odpočet v reálném čase a blokuje spořič obrazovky.`,
+  companionLoading: 'Zjišťuji síťové adresy…',
+  companionUnavailable: 'Síťové informace serveru nejsou dostupné — zobrazuji aktuální adresu prohlížeče.',
+  companionLanDisabledWarn: 'Přístup z lokální sítě (LAN) je vypnutý — pro připojení z telefonu spusťte server s přístupem do LAN.',
 };
 
 const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
@@ -968,6 +1007,45 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   todoistTokenRejectedError: 'Todoist rejected the API token. Check it in Settings.',
   todoistSyncFailedError: 'Todoist sync failed.',
   wellbeingTimelineAria: 'Day overview — meals, breaks, and warnings',
+
+  // Mobile Web navigation & summary
+  mobileNavAria: 'Mobile navigation',
+  mobileTabDay: 'Day',
+  mobileTabTasks: 'Tasks',
+  mobileTabMedia: 'Media',
+  mobileTabMediaFull: 'Media & Summary',
+  mobileQuickAddFab: 'Add block',
+  mobileSummaryHeading: 'Day summary',
+  mobileSummaryNoItems: 'No books, TV shows, movies, or birthdays scheduled today.',
+  mobileSummaryQuickWakeUp: 'Quick wake-up replan',
+  mobileBooksHeading: 'Currently reading',
+  mobileBooksSchedule15m: '+ 15m',
+  mobileBooksManage: 'Manage books',
+  mobileWatchHeading: 'Today’s TV & movies',
+  mobileTvManage: 'Manage TV',
+  mobileMoviesManage: 'Manage movies',
+  mobileUpcomingHeading: 'Events & birthdays',
+  mobileBlockTimeRange: (start: string, end: string) => `${start} – ${end}`,
+  mobileTapToSchedule: 'Tap to schedule',
+
+  // Companion pairing (Phone & Android TV)
+  companionHeading: 'Phone & Android TV',
+  companionHint: 'Open TimeboPrint on your phone over local Wi-Fi (or Tailscale), or pair Android TV as a distraction-free Pomodoro wall display.',
+  companionLanLabel: 'Home network (LAN)',
+  companionTailscaleLabel: 'Tailscale (remote access)',
+  companionFallbackLabel: 'Current URL',
+  companionCopyBtn: 'Copy',
+  companionCopiedBtn: 'Copied',
+  companionQrFor: (url: string) => `QR code for ${url}`,
+  companionQrHint: 'Scan with your phone camera or the TimeboPrint Android app.',
+  companionQrSourceLan: 'LAN',
+  companionQrSourceTailscale: 'Tailscale',
+  companionTvNoteTitle: 'Android TV Pomodoro display',
+  companionTvNoteDesc: (port: number) =>
+    `TimeboPrint for Android TV auto-discovers this computer on your local network (UDP port ${port}). It displays your current block with a live countdown and keeps the screen awake.`,
+  companionLoading: 'Detecting network addresses…',
+  companionUnavailable: 'Server network info is unavailable — showing the current browser URL.',
+  companionLanDisabledWarn: 'Local LAN access is currently disabled — bind the server to 0.0.0.0 to connect from your phone.',
 };
 
 export type Messages = typeof cs;

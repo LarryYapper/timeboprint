@@ -9,6 +9,7 @@ import {
   BookIcon,
   CalendarSyncIcon,
   FilmIcon,
+  PlusIcon,
   PrinterIcon,
   SettingsIcon,
   TodoistIcon,
@@ -103,10 +104,23 @@ export function Toolbar({
                 {t.tomorrow}
               </button>
             </div>
-            {doc.date === today && <WakeUpPopover />}
+            <button
+              type="button"
+              className="btn toolbar-icon-btn toolbar__desktop-only"
+              aria-label={t.quickAddTitle}
+              title={t.addBlockTitle}
+              onClick={openCreator}
+            >
+              <PlusIcon />
+            </button>
+            {doc.date === today && (
+              <span className="toolbar__desktop-only">
+                <WakeUpPopover />
+              </span>
+            )}
           </div>
           {(onOpenBooks || onOpenTvShows || onOpenMovies) && (
-            <div className="seg" role="group" aria-label={t.toolbarMediaGroupAria}>
+            <div className="seg toolbar__desktop-only" role="group" aria-label={t.toolbarMediaGroupAria}>
               {onOpenBooks && (
                 <button
                   type="button"
@@ -150,7 +164,7 @@ export function Toolbar({
           {secretsStatus.googleConnected ? (
             <button
               type="button"
-              className={`btn toolbar-icon-btn${calendarSyncing ? ' is-syncing' : ''}`}
+              className={`btn toolbar-icon-btn toolbar__desktop-only${calendarSyncing ? ' is-syncing' : ''}`}
               aria-label={calendarSyncing ? t.calSyncing : t.refreshGcal}
               title={calendarSyncing ? t.calSyncing : t.refreshGcal}
               disabled={calendarSyncing}
@@ -163,7 +177,7 @@ export function Toolbar({
             onOpenSettings && (
               <button
                 type="button"
-                className="btn toolbar-icon-btn"
+                className="btn toolbar-icon-btn toolbar__desktop-only"
                 aria-label={t.connectGcal}
                 title={t.connectGcal}
                 onClick={onOpenSettings}
@@ -178,7 +192,7 @@ export function Toolbar({
             <>
               <button
                 type="button"
-                className={`btn toolbar-icon-btn${todoistSyncing || syncingTaskIds.length > 0 ? ' is-syncing' : ''}`}
+                className={`btn toolbar-icon-btn toolbar__desktop-only${todoistSyncing || syncingTaskIds.length > 0 ? ' is-syncing' : ''}`}
                 aria-label={
                   todoistSyncing
                     ? t.todoistSyncing
@@ -218,9 +232,11 @@ export function Toolbar({
             </>
           )}
 
+          <span className="toolbar__divider toolbar__desktop-only" aria-hidden="true" />
+
           <button
             type="button"
-            className="btn btn--primary toolbar-icon-btn"
+            className="btn btn--primary toolbar-print-btn"
             aria-label={t.printBtn}
             title={t.printBtn}
             onClick={() => {
@@ -236,6 +252,7 @@ export function Toolbar({
             }}
           >
             <PrinterIcon />
+            <span className="toolbar-print__label">{t.printBtn}</span>
           </button>
           {onOpenSettings && (
             <button

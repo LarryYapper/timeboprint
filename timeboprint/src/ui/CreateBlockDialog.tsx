@@ -143,7 +143,7 @@ function CreateBlockDialogInner({ creator }: { creator: CreatorState }) {
   // Anchored popover positioning when triggered from grid drag/click
   const cardStyle: React.CSSProperties | undefined = useMemo(() => {
     const a = creator.anchorRect;
-    if (!a || typeof window === 'undefined' || window.innerWidth < 680) return undefined;
+    if (!a || typeof window === 'undefined' || window.innerWidth <= 860) return undefined;
     const cardW = 400;
     const fitsRight = a.right + 12 + cardW <= window.innerWidth - 12;
     const left = fitsRight
