@@ -14,6 +14,7 @@ public sealed class MainForm : Form
     private readonly WebView2 _webView;
     private readonly Label _statusLabel;
     private readonly UpdateService _updateService = new();
+    private readonly FirewallService _firewallService = new();
     private readonly string _windowStatePath;
     private Process? _serverProcess;
     private int _serverPort = 5173;
@@ -142,6 +143,12 @@ public sealed class MainForm : Form
                   version: '{{UpdateService.GetCurrentAppVersion()}}',
                   installUpdate: function(payload) {
                     window.chrome.webview.postMessage({ type: 'install-update', payload: payload });
+                  },
+                  checkFirewall: function() {
+                    window.chrome.webview.postMessage({ type: 'check-firewall' });
+                  },
+                  allowFirewall: function() {
+                    window.chrome.webview.postMessage({ type: 'allow-firewall' });
                   }
                 };
                 """;
@@ -181,7 +188,33 @@ public sealed class MainForm : Form
         {
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             var root = doc.RootElement;
-            if (!root.TryGetProperty("type", out var typeProp) || typeProp.GetString() != "install-update")
+            if (!root.TryGetProperty("type", out var typeProp))
+            {
+                return;
+            }
+            var msgType = typeProp.GetString();
+
+            if (msgType == "check-firewall")
+            {
+                _ = Task.Run(async () =>
+                {
+                    var status = await _firewallService.CheckStatusAsync(_serverPort);
+                    PostToWeb("firewall-status", status);
+                });
+                return;
+            }
+
+            if (msgType == "allow-firewall")
+            {
+                _ = Task.Run(async () =>
+                {
+                    var status = await _firewallService.AllowAsync(_serverPort);
+                    PostToWeb("firewall-status", status);
+                });
+                return;
+            }
+
+            if (msgType != "install-update")
             {
                 return;
             }

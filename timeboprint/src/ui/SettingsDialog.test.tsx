@@ -175,4 +175,85 @@ describe('SettingsDialog', () => {
     expect(await screen.findByText(/Server network info is unavailable/i)).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /QR code for http/i })).toBeInTheDocument();
   });
+
+  it('checks Windows Firewall status in CompanionPairingCard and allows one-click firewall setup', async () => {
+    vi.spyOn(api, 'getNetworkInfo').mockResolvedValue({
+      port: 5173,
+      discoveryPort: 5174,
+      lanAccessEnabled: true,
+      hostname: 'WIN-PC',
+      lanUrls: ['http://192.168.1.82:5173'],
+      tailscaleUrl: null,
+    });
+
+    const listeners: Array<(e: { data: unknown }) => void> = [];
+    const checkFirewall = vi.fn(() => {
+      listeners.forEach((fn) =>
+        fn({
+          data: {
+            type: 'firewall-status',
+            payload: {
+              allowed: false,
+              tcpAllowed: false,
+              udpAllowed: false,
+              allowsPublic: false,
+              hasPublicNetwork: true,
+              httpPort: 5173,
+              udpPort: 5174,
+            },
+          },
+        }),
+      );
+    });
+    const allowFirewall = vi.fn(() => {
+      listeners.forEach((fn) =>
+        fn({
+          data: {
+            type: 'firewall-status',
+            payload: {
+              allowed: true,
+              tcpAllowed: true,
+              udpAllowed: true,
+              allowsPublic: true,
+              hasPublicNetwork: true,
+              httpPort: 5173,
+              udpPort: 5174,
+            },
+          },
+        }),
+      );
+    });
+
+    window.timeboDesktop = {
+      platform: 'windows',
+      version: '2.0.4',
+      installUpdate: vi.fn(),
+      checkFirewall,
+      allowFirewall,
+    };
+    window.chrome = {
+      webview: {
+        addEventListener: (_event, fn) => listeners.push(fn),
+        removeEventListener: (_event, fn) => {
+          const idx = listeners.indexOf(fn);
+          if (idx >= 0) listeners.splice(idx, 1);
+        },
+      },
+    };
+
+    try {
+      render(<SettingsDialog onClose={() => {}} />);
+      await userEvent.click(screen.getByRole('tab', { name: 'Integrations' }));
+
+      const allowBtn = await screen.findByRole('button', { name: /Allow in Windows Firewall/i });
+      expect(checkFirewall).toHaveBeenCalledTimes(1);
+
+      await userEvent.click(allowBtn);
+      expect(allowFirewall).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText(/Windows Firewall allowed \(TCP 5173, UDP 5174\)/i)).toBeInTheDocument();
+    } finally {
+      delete window.timeboDesktop;
+      delete window.chrome;
+    }
+  });
 });

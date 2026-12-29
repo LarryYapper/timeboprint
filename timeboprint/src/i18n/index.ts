@@ -548,6 +548,16 @@ const cs = {
   companionLoading: 'Zjišťuji síťové adresy…',
   companionUnavailable: 'Síťové informace serveru nejsou dostupné — zobrazuji aktuální adresu prohlížeče.',
   companionLanDisabledWarn: 'Přístup z lokální sítě (LAN) je vypnutý — pro připojení z telefonu spusťte server s přístupem do LAN.',
+  companionFirewallChecking: 'Kontroluji Windows Firewall…',
+  companionFirewallAllowed: (httpPort: number, udpPort: number) =>
+    `Windows Firewall povolen (TCP ${httpPort}, UDP ${udpPort}).`,
+  companionFirewallBlocked: (hasPublicNet: boolean): string =>
+    hasPublicNet
+      ? 'Vaše Wi-Fi je nastavená jako Veřejná síť nebo Windows Firewall blokuje připojení z telefonu a TV.'
+      : 'Windows Firewall může blokovat připojení z telefonu a Android TV.',
+  companionFirewallAllowBtn: 'Povolit ve Windows Firewallu',
+  companionFirewallApplying: 'Čekám na potvrzení (UAC)…',
+  companionFirewallCancelled: 'Potvrzení správce (UAC) bylo zrušeno.',
 };
 
 const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
@@ -1046,6 +1056,16 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   companionLoading: 'Detecting network addresses…',
   companionUnavailable: 'Server network info is unavailable — showing the current browser URL.',
   companionLanDisabledWarn: 'Local LAN access is currently disabled — bind the server to 0.0.0.0 to connect from your phone.',
+  companionFirewallChecking: 'Checking Windows Firewall…',
+  companionFirewallAllowed: (httpPort: number, udpPort: number) =>
+    `Windows Firewall allowed (TCP ${httpPort}, UDP ${udpPort}).`,
+  companionFirewallBlocked: (hasPublicNet: boolean) =>
+    hasPublicNet
+      ? 'Your Wi-Fi is set to a Public network or Windows Firewall is blocking phone & TV connections.'
+      : 'Windows Firewall may be blocking incoming phone & Android TV connections.',
+  companionFirewallAllowBtn: 'Allow in Windows Firewall',
+  companionFirewallApplying: 'Waiting for confirmation (UAC)…',
+  companionFirewallCancelled: 'Administrator prompt (UAC) was cancelled.',
 };
 
 export type Messages = typeof cs;
