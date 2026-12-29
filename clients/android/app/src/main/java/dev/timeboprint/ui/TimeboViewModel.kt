@@ -6,14 +6,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.timeboprint.BuildConfig
 import dev.timeboprint.data.AppUpdateInfo
+import dev.timeboprint.data.ChimeMode
 import dev.timeboprint.data.ConnectionKind
+import dev.timeboprint.data.DimMode
 import dev.timeboprint.data.DiscoveredServer
+import dev.timeboprint.data.SecondsDisplayMode
 import dev.timeboprint.data.ServerConnectionResolver
 import dev.timeboprint.data.ServerDiscovery
 import dev.timeboprint.data.SessionConfig
 import dev.timeboprint.data.SessionStore
 import dev.timeboprint.data.TimeboApiClient
 import dev.timeboprint.data.TvNowResponse
+import dev.timeboprint.data.TvViewMode
 import dev.timeboprint.data.UpdateChecker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -335,9 +339,41 @@ class TimeboViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setAmbientDimMode(enabled: Boolean) {
+        setDimMode(if (enabled) DimMode.ON else DimMode.OFF)
+    }
+
+    fun setDimMode(mode: DimMode) {
         viewModelScope.launch {
-            store.setAmbientDimMode(enabled)
-            _uiState.update { it.copy(config = it.config.copy(ambientDimMode = enabled)) }
+            store.setDimMode(mode)
+            _uiState.update {
+                it.copy(
+                    config = it.config.copy(
+                        dimMode = mode,
+                        ambientDimMode = mode == DimMode.ON,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun setSecondsDisplayMode(mode: SecondsDisplayMode) {
+        viewModelScope.launch {
+            store.setSecondsDisplayMode(mode)
+            _uiState.update { it.copy(config = it.config.copy(secondsDisplayMode = mode)) }
+        }
+    }
+
+    fun setChimeMode(mode: ChimeMode) {
+        viewModelScope.launch {
+            store.setChimeMode(mode)
+            _uiState.update { it.copy(config = it.config.copy(chimeMode = mode)) }
+        }
+    }
+
+    fun setTvViewMode(mode: TvViewMode) {
+        viewModelScope.launch {
+            store.setTvViewMode(mode)
+            _uiState.update { it.copy(config = it.config.copy(tvViewMode = mode)) }
         }
     }
 

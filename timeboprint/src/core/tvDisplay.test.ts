@@ -185,6 +185,63 @@ describe('core/tvDisplay', () => {
     });
   });
 
+  it('populates allBlocks timeline with past/current/upcoming statuses, break/meal flags, todayMedia, and birthdays', () => {
+    const doc: DayDoc = {
+      ...makeDoc([
+        { id: 'b-past', label: 'Snídaně', startMin: 480, endMin: 510, color: '#eca621', source: 'skeleton' },
+        { id: 'b-now', label: 'Deep Work', startMin: 540, endMin: 630, color: '#d23830', source: 'todoist', completed: false },
+        { id: 'b-break', label: 'Krátká pauza', startMin: 630, endMin: 645, color: '#588985', source: 'manual' },
+        {
+          id: 'b-movie',
+          label: 'Dune',
+          startMin: 1200,
+          endMin: 1320,
+          color: '#3077b5',
+          source: 'manual',
+          sourceId: 'movie:m1',
+          coverUrl: '/api/tmdb/poster?path=%2Fdune.jpg',
+        },
+      ]),
+      movies: [
+        { id: 'm1', tmdbId: 438631, title: 'Dune', posterPath: '/dune.jpg', runtimeMin: 155 },
+      ],
+    };
+
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      books: [
+        {
+          id: 'bk1',
+          title: 'The Talented Mr. Ripley',
+          coverUrl: '/api/books/cover/bk1.jpg',
+          dominantColor: '#b91c1c',
+          palette: ['#b91c1c'],
+        },
+      ],
+    };
+
+    const state = buildTvNowState(doc, settings, 9 * 3600 + 30 * 60, ISO, {
+      birthdays: { today: ['Eva'], tomorrow: ['Petr'] },
+      extraMedia: [
+        { id: 'tv:s1', kind: 'tv', title: 'Severance', coverUrl: '/api/tmdb/poster?path=%2Fsev.jpg' },
+      ],
+    });
+
+    expect(state.allBlocks.map((b) => [b.id, b.status, Boolean(b.isBreakOrMeal)])).toEqual([
+      ['b-past', 'past', true],
+      ['b-now', 'current', false],
+      ['b-break', 'upcoming', true],
+      ['b-movie', 'upcoming', false],
+    ]);
+    expect(state.nextBlock?.isBreakOrMeal).toBe(true);
+    expect(state.todayMedia.map((m) => [m.kind, m.title])).toEqual([
+      ['book', 'The Talented Mr. Ripley'],
+      ['tv', 'Severance'],
+      ['movie', 'Dune'],
+    ]);
+    expect(state.birthdays).toEqual({ today: ['Eva'], tomorrow: ['Petr'] });
+  });
+
   it('parses nowMin and nowSec query parameters cleanly', () => {
     expect(parseTvNowSecOfDay({ nowSec: '36045', defaultSecOfDay: 0 })).toBe(36045);
     expect(parseTvNowSecOfDay({ nowMin: '600', defaultSecOfDay: 0 })).toBe(36000);

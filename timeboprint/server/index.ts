@@ -4,9 +4,9 @@ import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { todayISOInZone, zonedParts } from '../shared/date.ts';
+import { addDaysISO, posterUrlForPath, todayISOInZone, zonedParts } from '../shared/date.ts';
 import { buildTvNowState, parseTvNowSecOfDay } from '../shared/tvDisplay.ts';
-import type { BootstrapResponse, DayDoc, Settings } from '../shared/types.ts';
+import type { BootstrapResponse, DayDoc, Settings, TvBirthdaysDTO, TvMediaItemDTO } from '../shared/types.ts';
 import {
   buildNetworkInfo,
   DISCOVERY_PORT,
@@ -152,6 +152,89 @@ export function createAppServer(opts?: {
   const store: FileStore = createFileStore(dataDir);
   const pendingOAuthStates = new Map<string, { redirectUri: string; returnOrigin: string; createdAt: number }>();
 
+  const TV_BIRTHDAY_TTL_MS = 30 * 60_000;
+  const TV_MEDIA_TTL_MS = 15 * 60_000;
+  const tvBirthdayCache = new Map<string, { data: TvBirthdaysDTO; fetchedAt: number }>();
+  const tvMediaCache = new Map<string, { items: TvMediaItemDTO[]; fetchedAt: number }>();
+  const tvWarmInFlight = new Set<string>();
+
+  function cacheCalendarBirthdays(
+    date: string,
+    result: { birthdays?: string[]; upcomingBirthdays?: { today?: string[]; nextWeek?: Array<{ name: string; date: string }> } },
+  ) {
+    const tomorrowISO = addDaysISO(date, 1);
+    const today = result.upcomingBirthdays?.today ?? result.birthdays ?? [];
+    const tomorrow = (result.upcomingBirthdays?.nextWeek ?? [])
+      .filter((b) => b.date === tomorrowISO)
+      .map((b) => b.name);
+    tvBirthdayCache.set(date, { data: { today, tomorrow }, fetchedAt: Date.now() });
+  }
+
+  function cacheTvMedia(date: string, items: TvMediaItemDTO[]) {
+    tvMediaCache.set(date, { items, fetchedAt: Date.now() });
+  }
+
+  function warmTvExtrasInBackground(date: string, timeZone: string | undefined, settings: Settings) {
+    const nowMs = Date.now();
+    const bdayEntry = tvBirthdayCache.get(date);
+    const mediaEntry = tvMediaCache.get(date);
+    const needBday = !bdayEntry || nowMs - bdayEntry.fetchedAt > TV_BIRTHDAY_TTL_MS;
+    const needMedia = !mediaEntry || nowMs - mediaEntry.fetchedAt > TV_MEDIA_TTL_MS;
+    if (!needBday && !needMedia) return;
+
+    const key = `${date}:${needBday ? 'b' : ''}:${needMedia ? 'm' : ''}`;
+    if (tvWarmInFlight.has(key)) return;
+    tvWarmInFlight.add(key);
+
+    void (async () => {
+      try {
+        const secrets = await store.getSecrets();
+        if (needBday && secrets.googleRefreshToken && secrets.googleClientId && secrets.googleClientSecret) {
+          try {
+            const cal = await fetchGoogleCalendarDay(store, { date, timeZone, settings });
+            cacheCalendarBirthdays(date, cal);
+          } catch {
+            // Leave cache untouched on transient network errors; retry after short backoff
+            tvBirthdayCache.set(date, {
+              data: bdayEntry?.data ?? { today: [], tomorrow: [] },
+              fetchedAt: nowMs - TV_BIRTHDAY_TTL_MS + 60_000,
+            });
+          }
+        }
+        if (needMedia && (secrets.onAirServerUrl || secrets.onAirRemoteUrl) && secrets.onAirAccessToken) {
+          try {
+            const onAir = await fetchOnAirDay(
+              { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl },
+              secrets.onAirAccessToken,
+              date,
+              new Date().getTimezoneOffset(),
+            );
+            const media: TvMediaItemDTO[] = [];
+            for (const s of onAir.shows ?? []) {
+              if (s.posterUrl) {
+                media.push({ id: `tv:${s.showId}`, kind: 'tv', title: s.name, coverUrl: s.posterUrl });
+              }
+            }
+            for (const m of onAir.movies ?? []) {
+              const cover = m.posterUrl || posterUrlForPath(m.posterPath);
+              if (cover) {
+                media.push({ id: `movie:${m.id}`, kind: 'movie', title: m.title, coverUrl: cover });
+              }
+            }
+            cacheTvMedia(date, media);
+          } catch {
+            tvMediaCache.set(date, {
+              items: mediaEntry?.items ?? [],
+              fetchedAt: nowMs - TV_MEDIA_TTL_MS + 60_000,
+            });
+          }
+        }
+      } finally {
+        tvWarmInFlight.delete(key);
+      }
+    })();
+  }
+
   const server = http.createServer(async (req, res) => {
     const method = req.method || 'GET';
     const baseOrigin = resolveOrigin(req);
@@ -231,7 +314,11 @@ export function createAppServer(opts?: {
           store.getOrCreateDay(date),
           store.getSettings(),
         ]);
-        const payload = buildTvNowState(doc, settings, nowSecOfDay, now.toISOString());
+        warmTvExtrasInBackground(date, timeZone, settings);
+        const payload = buildTvNowState(doc, settings, nowSecOfDay, now.toISOString(), {
+          birthdays: tvBirthdayCache.get(date)?.data,
+          extraMedia: tvMediaCache.get(date)?.items,
+        });
         sendJson(res, 200, payload, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
         return;
       }
@@ -406,6 +493,7 @@ export function createAppServer(opts?: {
         const timeZone = url.searchParams.get('tz') || undefined;
         const settings = await store.getSettings();
         const result = await fetchGoogleCalendarDay(store, { date, timeZone, settings });
+        cacheCalendarBirthdays(date, result);
         sendJson(res, 200, result);
         return;
       }
@@ -662,6 +750,19 @@ export function createAppServer(opts?: {
           date,
           tzOffset,
         );
+        const media: TvMediaItemDTO[] = [];
+        for (const s of result.shows ?? []) {
+          if (s.posterUrl) {
+            media.push({ id: `tv:${s.showId}`, kind: 'tv', title: s.name, coverUrl: s.posterUrl });
+          }
+        }
+        for (const m of result.movies ?? []) {
+          const cover = m.posterUrl || posterUrlForPath(m.posterPath);
+          if (cover) {
+            media.push({ id: `movie:${m.id}`, kind: 'movie', title: m.title, coverUrl: cover });
+          }
+        }
+        cacheTvMedia(date, media);
         sendJson(res, 200, result);
         return;
       }

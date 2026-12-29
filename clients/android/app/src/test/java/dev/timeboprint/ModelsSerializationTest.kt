@@ -139,6 +139,50 @@ class ModelsSerializationTest {
         assertNull(parsed.currentBlock)
         assertNull(parsed.nextBlock)
         assertNull(parsed.startsInSec)
+        assertTrue(parsed.allBlocks.isEmpty())
+        assertTrue(parsed.todayMedia.isEmpty())
+        assertTrue(parsed.birthdays.today.isEmpty())
+    }
+
+    @Test
+    fun decodesEnrichedTvTimelineMediaAndBirthdays() {
+        val raw = """
+            {
+              "date": "2026-12-29",
+              "language": "cs",
+              "allBlocks": [
+                {
+                  "id": "b1",
+                  "label": "Oběd",
+                  "startMin": 720,
+                  "endMin": 765,
+                  "startTime": "12:00",
+                  "endTime": "12:45",
+                  "durationMin": 45,
+                  "color": "#eca621",
+                  "source": "skeleton",
+                  "isBreakOrMeal": true,
+                  "status": "current"
+                }
+              ],
+              "todayMedia": [
+                { "id": "book:1", "kind": "book", "title": "Ripley", "coverUrl": "/api/books/cover/1.jpg" }
+              ],
+              "birthdays": {
+                "today": ["Eva"],
+                "tomorrow": ["Petr"]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = json.decodeFromString(TvNowResponse.serializer(), raw)
+        assertEquals(1, parsed.allBlocks.size)
+        assertTrue(parsed.allBlocks.first().isBreakOrMeal)
+        assertEquals("current", parsed.allBlocks.first().status)
+        assertEquals(1, parsed.todayMedia.size)
+        assertEquals("book", parsed.todayMedia.first().kind)
+        assertEquals(listOf("Eva"), parsed.birthdays.today)
+        assertEquals(listOf("Petr"), parsed.birthdays.tomorrow)
     }
 
     @Test

@@ -1,18 +1,41 @@
-import { clamp, formatMinutesHHMM } from './date.ts';
+import { clamp, formatMinutesHHMM, isoWeekdayFromDate, posterUrlForPath, resolveShowTitle } from './date.ts';
+import { CATEGORY } from './defaults.ts';
 import type {
   AppLanguage,
   Block,
   BlockSource,
   DayDoc,
   Settings,
+  TvBirthdaysDTO,
+  TvBlockTimelineStatus,
+  TvMediaItemDTO,
   TvNextBlockDTO,
   TvNowBlockDTO,
   TvNowResponse,
+  TvTimelineBlockDTO,
 } from './types.ts';
 
 export const UPCOMING_BLOCKS_LIMIT = 4;
+const TODAY_MEDIA_LIMIT = 6;
 
 const SECONDS_PER_DAY = 86_400;
+
+const FOOD_OR_BREAK_RE =
+  /\b(svacin\w*|svaca|snidan\w*|obed|obedv\w*|vecer[ei]|jidl\w*|najist|jist|ovoce|jogurt\w*|protein\w*|smoothie|polevk\w*|snack\w*|breakfast|lunch|dinner|supper|meal\w*|eat|eating|food|pauz\w*|prestavk\w*|odpocin\w*|oddech\w*|relax\w*|prochazk\w*|protahn\w*|stretching|slofik|meditac\w*|dechov\w*|break|rest|walk|nap|recharge|breather|stretch)\b/;
+
+function stripDiacriticsLower(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+export function isBreakOrMealBlock(block: Pick<Block, 'label' | 'color'>): boolean {
+  const norm = stripDiacriticsLower(block.label);
+  if (FOOD_OR_BREAK_RE.test(norm)) return true;
+  if (block.color.toLowerCase() === CATEGORY.meal.toLowerCase()) return true;
+  return false;
+}
 
 function isValidBlock(block: Block): boolean {
   return (
@@ -76,6 +99,7 @@ function compareUpcomingBlocks(a: Block, b: Block): number {
 
 function toBaseBlockDto(block: Block) {
   const durationMin = Number((block.endMin - block.startMin).toFixed(2));
+  const breakOrMeal = isBreakOrMealBlock(block);
   return {
     id: block.id,
     label: block.label,
@@ -91,7 +115,99 @@ function toBaseBlockDto(block: Block) {
     ...(block.calendarName ? { calendarName: block.calendarName } : {}),
     ...(block.coverUrl ? { coverUrl: block.coverUrl } : {}),
     ...(block.priority !== undefined ? { priority: block.priority } : {}),
+    ...(block.completed ? { completed: true } : {}),
+    ...(breakOrMeal ? { isBreakOrMeal: true } : {}),
   };
+}
+
+export interface TvNowExtras {
+  extraMedia?: TvMediaItemDTO[];
+  birthdays?: TvBirthdaysDTO;
+}
+
+function collectTodayMedia(
+  doc: DayDoc,
+  settings: Partial<Pick<Settings, 'books' | 'tvShows' | 'tvTitleLanguage'>> | null | undefined,
+  extraMedia: TvMediaItemDTO[] = [],
+): TvMediaItemDTO[] {
+  const items: TvMediaItemDTO[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (item: TvMediaItemDTO) => {
+    if (!item.coverUrl || items.length >= TODAY_MEDIA_LIMIT) return;
+    const key = `${item.kind}:${item.coverUrl}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push(item);
+  };
+
+  // 1. Active book(s) from settings
+  for (const book of settings?.books ?? []) {
+    if (book.coverUrl) {
+      pushUnique({
+        id: `book:${book.id}`,
+        kind: 'book',
+        title: book.title,
+        coverUrl: book.coverUrl,
+      });
+    }
+  }
+
+  // 2. Extra resolved media (e.g., from On Air for Jellyfin / TMDB day cache)
+  for (const m of extraMedia) {
+    pushUnique(m);
+  }
+
+  // 3. Scheduled media blocks on today's sheet with covers
+  for (const block of doc.blocks) {
+    if (!block.coverUrl) continue;
+    const sid = block.sourceId ?? '';
+    const kind: TvMediaItemDTO['kind'] = sid.startsWith('book:')
+      ? 'book'
+      : sid.startsWith('movie:')
+        ? 'movie'
+        : 'tv';
+    pushUnique({
+      id: sid || `block:${block.id}`,
+      kind,
+      title: block.label,
+      coverUrl: block.coverUrl,
+    });
+  }
+
+  // 4. Day's planned movies
+  for (const movie of doc.movies ?? []) {
+    const cover = movie.posterUrl || posterUrlForPath(movie.posterPath);
+    if (cover) {
+      pushUnique({
+        id: `movie:${movie.id}`,
+        kind: 'movie',
+        title: movie.title,
+        coverUrl: cover,
+      });
+    }
+  }
+
+  // 5. Fallback: library TV shows assigned to today's weekday in settings
+  if (/^\d{4}-\d{2}-\d{2}$/.test(doc.date)) {
+    const wd = isoWeekdayFromDate(doc.date);
+    const titleLang = settings?.tvTitleLanguage === 'cs' ? 'cs' : 'en';
+    for (const show of settings?.tvShows ?? []) {
+      if (show.status === 'waiting') continue;
+      if (!show.weekdays?.includes(wd)) continue;
+      const cover = posterUrlForPath(show.posterPath);
+      if (cover) {
+        pushUnique({
+          id: `tv:${show.id}`,
+          kind: 'tv',
+          title: resolveShowTitle(show, titleLang),
+          coverUrl: cover,
+        });
+      }
+    }
+  }
+
+  return items;
 }
 
 /**
@@ -131,9 +247,10 @@ export function parseTvNowSecOfDay(params: {
  */
 export function buildTvNowState(
   doc: DayDoc,
-  settings: Pick<Settings, 'language'> | null | undefined,
+  settings: Partial<Pick<Settings, 'language' | 'books' | 'tvShows' | 'tvTitleLanguage'>> | null | undefined,
   nowSecOfDay: number,
   serverTimeIso: string,
+  extras?: TvNowExtras,
 ): TvNowResponse {
   const nowSec = clamp(
     Math.floor(Number.isFinite(nowSecOfDay) ? nowSecOfDay : 0),
@@ -184,7 +301,31 @@ export function buildTvNowState(
       };
     });
 
+  const allBlocks: TvTimelineBlockDTO[] = [...validBlocks]
+    .sort(compareUpcomingBlocks)
+    .map((block) => {
+      const startSec = Math.round(block.startMin * 60);
+      const endSec = Math.round(block.endMin * 60);
+      const status: TvBlockTimelineStatus =
+        currentBlock && block.id === currentBlock.id
+          ? 'current'
+          : endSec <= nowSec
+            ? 'past'
+            : startSec <= nowSec && nowSec < endSec
+              ? 'current'
+              : 'upcoming';
+      return {
+        ...toBaseBlockDto(block),
+        status,
+      };
+    });
+
   const nextBlock = upcomingBlocks[0] ?? null;
+  const todayMedia = collectTodayMedia(doc, settings, extras?.extraMedia);
+  const birthdays: TvBirthdaysDTO = {
+    today: extras?.birthdays?.today ?? [],
+    tomorrow: extras?.birthdays?.tomorrow ?? [],
+  };
 
   return {
     date: doc.date,
@@ -197,6 +338,9 @@ export function buildTvNowState(
     currentBlock,
     nextBlock,
     upcomingBlocks,
+    allBlocks,
+    todayMedia,
+    birthdays,
     elapsedSec: currentBlock?.elapsedSec ?? 0,
     remainingSec: currentBlock?.remainingSec ?? 0,
     totalSec: currentBlock?.totalSec ?? 0,
