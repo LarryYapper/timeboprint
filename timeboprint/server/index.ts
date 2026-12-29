@@ -310,14 +310,17 @@ export function createAppServer(opts?: {
           defaultSecOfDay,
         });
 
-        const [doc, settings] = await Promise.all([
+        const [doc, settings, secrets] = await Promise.all([
           store.getOrCreateDay(date),
           store.getSettings(),
+          store.getSecrets(),
         ]);
         warmTvExtrasInBackground(date, timeZone, settings);
+        const onAirConnected = Boolean((secrets.onAirServerUrl || secrets.onAirRemoteUrl) && secrets.onAirAccessToken);
         const payload = buildTvNowState(doc, settings, nowSecOfDay, now.toISOString(), {
           birthdays: tvBirthdayCache.get(date)?.data,
           extraMedia: tvMediaCache.get(date)?.items,
+          hasResolvedMedia: tvMediaCache.has(date) || onAirConnected,
         });
         sendJson(res, 200, payload, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
         return;
@@ -647,6 +650,12 @@ export function createAppServer(opts?: {
           date,
           settings.tvShows ?? [],
           settings.tvTitleLanguage ?? 'en',
+        );
+        cacheTvMedia(
+          date,
+          result.items
+            .filter((s) => Boolean(s.posterUrl))
+            .map((s) => ({ id: `tv:${s.showId}`, kind: 'tv' as const, title: s.name, coverUrl: s.posterUrl! })),
         );
         sendJson(res, 200, result);
         return;

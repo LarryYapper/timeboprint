@@ -20,6 +20,7 @@ const TODAY_MEDIA_LIMIT = 6;
 
 const SECONDS_PER_DAY = 86_400;
 
+const SLEEP_RE = /\b(spanek|spat|usnout|sleep|bedtime)\b/;
 const FOOD_OR_BREAK_RE =
   /\b(svacin\w*|svaca|snidan\w*|obed|obedv\w*|vecer[ei]|jidl\w*|najist|jist|ovoce|jogurt\w*|protein\w*|smoothie|polevk\w*|snack\w*|breakfast|lunch|dinner|supper|meal\w*|eat|eating|food|pauz\w*|prestavk\w*|odpocin\w*|oddech\w*|relax\w*|prochazk\w*|protahn\w*|stretching|slofik|meditac\w*|dechov\w*|break|rest|walk|nap|recharge|breather|stretch)\b/;
 
@@ -28,6 +29,13 @@ function stripDiacriticsLower(text: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+}
+
+export function isSleepBlock(block: Pick<Block, 'label' | 'color' | 'source'>): boolean {
+  const norm = stripDiacriticsLower(block.label);
+  if (SLEEP_RE.test(norm)) return true;
+  if (block.source === 'skeleton' && block.color.toLowerCase() === CATEGORY.sleep.toLowerCase()) return true;
+  return false;
 }
 
 export function isBreakOrMealBlock(block: Pick<Block, 'label' | 'color'>): boolean {
@@ -122,6 +130,7 @@ function toBaseBlockDto(block: Block) {
 
 export interface TvNowExtras {
   extraMedia?: TvMediaItemDTO[];
+  hasResolvedMedia?: boolean;
   birthdays?: TvBirthdaysDTO;
 }
 
@@ -129,6 +138,7 @@ function collectTodayMedia(
   doc: DayDoc,
   settings: Partial<Pick<Settings, 'books' | 'tvShows' | 'tvTitleLanguage'>> | null | undefined,
   extraMedia: TvMediaItemDTO[] = [],
+  hasResolvedMedia = false,
 ): TvMediaItemDTO[] {
   const items: TvMediaItemDTO[] = [];
   const seen = new Set<string>();
@@ -189,11 +199,14 @@ function collectTodayMedia(
   }
 
   // 5. Fallback: library TV shows assigned to today's weekday in settings
-  if (/^\d{4}-\d{2}-\d{2}$/.test(doc.date)) {
+  // Only when On Air / TMDB day resolution hasn't already provided today's shows,
+  // and never include `mode === 'airing'` shows here (airing shows may be on hiatus).
+  if (!hasResolvedMedia && extraMedia.length === 0 && /^\d{4}-\d{2}-\d{2}$/.test(doc.date)) {
     const wd = isoWeekdayFromDate(doc.date);
     const titleLang = settings?.tvTitleLanguage === 'cs' ? 'cs' : 'en';
     for (const show of settings?.tvShows ?? []) {
       if (show.status === 'waiting') continue;
+      if (show.mode !== 'library') continue;
       if (!show.weekdays?.includes(wd)) continue;
       const cover = posterUrlForPath(show.posterPath);
       if (cover) {
@@ -262,6 +275,24 @@ export function buildTvNowState(
 
   const validBlocks = doc.blocks.filter(isValidBlock);
 
+  // Detect overnight sleep continuity across midnight (e.g. 23:00–24:00 + 00:00–06:00 + 06:00–07:00)
+  const sleepBlocks = validBlocks.filter(isSleepBlock);
+  const morningCutoffMin = Math.max(doc.startHour * 60, 420);
+  const morningSleep = sleepBlocks
+    .filter((b) => b.startMin <= morningCutoffMin && b.endMin <= 600)
+    .sort((a, b) => a.startMin - b.startMin)[0] ?? null;
+  const nightSleep = sleepBlocks
+    .filter((b) => b.endMin >= 1440 || (doc.endHour >= 23 && b.endMin >= doc.endHour * 60))
+    .sort((a, b) => b.endMin - a.endMin)[0] ?? null;
+
+  const hasOvernightSleep = Boolean(
+    (morningSleep && nightSleep)
+    || (morningSleep && morningSleep.startMin <= doc.startHour * 60 + 15)
+    || (nightSleep && nightSleep.endMin >= 1440),
+  );
+  const overnightEndMin = morningSleep ? morningSleep.endMin : doc.startHour * 60;
+  const overnightEndSec = Math.round(overnightEndMin * 60);
+
   const activeCandidates = validBlocks
     .filter((b) => {
       const startSec = Math.round(b.startMin * 60);
@@ -271,26 +302,89 @@ export function buildTvNowState(
     .sort(compareActiveBlocks);
 
   let currentBlock: TvNowBlockDTO | null = null;
+  let inOvernightSleep = false;
+
   if (activeCandidates.length > 0) {
     const active = activeCandidates[0];
     const startSec = Math.round(active.startMin * 60);
     const endSec = Math.round(active.endMin * 60);
-    const totalSec = Math.max(1, endSec - startSec);
-    const elapsedSec = clamp(nowSec - startSec, 0, totalSec);
-    const remainingSec = clamp(endSec - nowSec, 0, totalSec);
-    const progress = clamp(elapsedSec / totalSec, 0, 1);
 
+    // If active block is the morning or night half of an overnight sleep window, present the full overnight span
+    if (hasOvernightSleep && morningSleep && active.id === morningSleep.id) {
+      inOvernightSleep = true;
+      const preMidnightSec = nightSleep ? Math.max(0, (1440 - nightSleep.startMin) * 60) : 0;
+      const totalSec = Math.max(1, preMidnightSec + overnightEndSec);
+      const elapsedSec = clamp(preMidnightSec + nowSec, 0, totalSec);
+      const remainingSec = clamp(overnightEndSec - nowSec, 0, totalSec);
+      currentBlock = {
+        ...toBaseBlockDto(active),
+        startMin: nightSleep ? nightSleep.startMin : 0,
+        endMin: overnightEndMin,
+        startTime: nightSleep ? formatMinutesHHMM(nightSleep.startMin) : '00:00',
+        endTime: formatMinutesHHMM(overnightEndMin),
+        durationMin: Number((totalSec / 60).toFixed(2)),
+        elapsedSec,
+        remainingSec,
+        totalSec,
+        progress: clamp(elapsedSec / totalSec, 0, 1),
+      };
+    } else if (hasOvernightSleep && nightSleep && active.id === nightSleep.id && overnightEndSec > 0) {
+      const preMidnightTotalSec = Math.max(0, SECONDS_PER_DAY - startSec);
+      const totalSec = Math.max(1, preMidnightTotalSec + overnightEndSec);
+      const elapsedSec = clamp(nowSec - startSec, 0, totalSec);
+      const remainingSec = clamp((SECONDS_PER_DAY - nowSec) + overnightEndSec, 0, totalSec);
+      currentBlock = {
+        ...toBaseBlockDto(active),
+        endMin: overnightEndMin,
+        endTime: formatMinutesHHMM(overnightEndMin),
+        durationMin: Number((totalSec / 60).toFixed(2)),
+        elapsedSec,
+        remainingSec,
+        totalSec,
+        progress: clamp(elapsedSec / totalSec, 0, 1),
+      };
+    } else {
+      const totalSec = Math.max(1, endSec - startSec);
+      const elapsedSec = clamp(nowSec - startSec, 0, totalSec);
+      const remainingSec = clamp(endSec - nowSec, 0, totalSec);
+      const progress = clamp(elapsedSec / totalSec, 0, 1);
+
+      currentBlock = {
+        ...toBaseBlockDto(active),
+        elapsedSec,
+        remainingSec,
+        totalSec,
+        progress,
+      };
+    }
+  } else if (hasOvernightSleep && nowSec < overnightEndSec) {
+    // Between 00:00 and the start of the morning sleep block (e.g. 00:00–06:00)
+    inOvernightSleep = true;
+    const sleepTemplate = morningSleep ?? nightSleep!;
+    const preMidnightSec = nightSleep ? Math.max(0, (1440 - nightSleep.startMin) * 60) : 0;
+    const totalSec = Math.max(1, preMidnightSec + overnightEndSec);
+    const elapsedSec = clamp(preMidnightSec + nowSec, 0, totalSec);
+    const remainingSec = clamp(overnightEndSec - nowSec, 0, totalSec);
     currentBlock = {
-      ...toBaseBlockDto(active),
+      ...toBaseBlockDto(sleepTemplate),
+      id: sleepTemplate.id,
+      startMin: nightSleep ? nightSleep.startMin : 0,
+      endMin: overnightEndMin,
+      startTime: nightSleep ? formatMinutesHHMM(nightSleep.startMin) : '00:00',
+      endTime: formatMinutesHHMM(overnightEndMin),
+      durationMin: Number((totalSec / 60).toFixed(2)),
       elapsedSec,
       remainingSec,
       totalSec,
-      progress,
+      progress: clamp(elapsedSec / totalSec, 0, 1),
     };
   }
 
   const upcomingBlocks: TvNextBlockDTO[] = validBlocks
-    .filter((b) => Math.round(b.startMin * 60) > nowSec)
+    .filter((b) => {
+      if (inOvernightSleep && morningSleep && b.id === morningSleep.id) return false;
+      return Math.round(b.startMin * 60) > nowSec;
+    })
     .sort(compareUpcomingBlocks)
     .slice(0, UPCOMING_BLOCKS_LIMIT)
     .map((block) => {
@@ -321,7 +415,7 @@ export function buildTvNowState(
     });
 
   const nextBlock = upcomingBlocks[0] ?? null;
-  const todayMedia = collectTodayMedia(doc, settings, extras?.extraMedia);
+  const todayMedia = collectTodayMedia(doc, settings, extras?.extraMedia, extras?.hasResolvedMedia);
   const birthdays: TvBirthdaysDTO = {
     today: extras?.birthdays?.today ?? [],
     tomorrow: extras?.birthdays?.tomorrow ?? [],
