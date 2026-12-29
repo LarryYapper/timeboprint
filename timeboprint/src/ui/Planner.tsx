@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { addDaysISO } from '../../shared/date.ts';
 import type { BookConfig } from '../../shared/types.ts';
-import { usePlanner, type CreatorAnchor } from '../store/usePlanner';
+import { usePlanner, todayISO, type CreatorAnchor } from '../store/usePlanner';
 import { BlockView } from './BlockView';
 import { BooksDialog } from './BooksDialog';
 import { Legend } from './Legend';
+import { MobileNav, type MobileTab } from './MobileNav';
+import { MobileSummaryPanel } from './MobileSummaryPanel';
 import { MoviesDialog } from './MoviesDialog';
+import { PlusIcon } from './TaskIcons';
 import { TodoistSidebar } from './TodoistSidebar';
 import { TvShowsDialog } from './TvShowsDialog';
 import { VersionBadge } from './VersionBadge';
@@ -14,6 +17,7 @@ import { cleanBirthdayName, formatGroupedBirthdays } from '../core/birthdays';
 import { extractPaletteFromImageUrl, isNearWhiteColor } from '../core/bookColor';
 import { layoutDay, minutesFromPoint, type Segment } from '../core/layout';
 import { fitPage } from '../core/pageFit';
+import { findNextFreeSlot, groupSidebarTasks } from '../core/reconcile';
 import { plainTaskLabel } from '../core/taskText';
 import { SNAP } from '../core/time';
 import { mergeTvDayItems } from '../core/tvShows';
@@ -60,9 +64,11 @@ export function Planner({
   const birthdays = usePlanner((s) => s.birthdays);
   const upcomingBirthdays = usePlanner((s) => s.upcomingBirthdays);
   const allDayEvents = usePlanner((s) => s.allDayEvents);
+  const todoistTasks = usePlanner((s) => s.todoistTasks);
   const selectedId = usePlanner((s) => s.selectedId);
   const select = usePlanner((s) => s.select);
   const [now, setNow] = useState(() => new Date());
+  const [mobileTab, setMobileTab] = useState<MobileTab>('day');
   const [localTvOpen, setLocalTvOpen] = useState(false);
   const [localBooksOpen, setLocalBooksOpen] = useState(false);
   const [localMoviesOpen, setLocalMoviesOpen] = useState(false);
@@ -98,8 +104,14 @@ export function Planner({
   const hourCount = doc ? doc.endHour - doc.startHour + 1 : 18;
   useEffect(() => {
     function recomputeRowH() {
+      if (typeof window === 'undefined' || window.innerHeight <= 0) return;
+      // On mobile/narrow viewports, bypass desktop viewport-squeezing so CSS uses 48px touch rows
+      if (window.innerWidth <= 860) {
+        setScreenRowH(null);
+        return;
+      }
       const gridEl = gridRef.current;
-      if (!gridEl || typeof window === 'undefined' || window.innerHeight <= 0) return;
+      if (!gridEl) return;
       const top = gridEl.getBoundingClientRect().top;
       if (top <= 0) return;
       // Reserve bottom breathing room for page bottom padding + stage bottom padding + grid border
@@ -223,6 +235,32 @@ export function Planner({
     const getRowH = (rect: DOMRect) => (rect.height > 0 ? rect.height / hours.length : fit.rowH);
     const initialRect = layer.getBoundingClientRect();
     const originMin = minutesFromPoint(e.clientX, e.clientY, initialRect, d.startHour, d.endHour, getRowH(initialRect));
+
+    // Touch tap-to-add without hijacking vertical scroll (pan-y)
+    if (e.pointerType === 'touch') {
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let moved = false;
+      function onMoveTouch(ev: PointerEvent) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) moved = true;
+      }
+      function cleanupTouch() {
+        window.removeEventListener('pointermove', onMoveTouch);
+        window.removeEventListener('pointerup', onUpTouch);
+        window.removeEventListener('pointercancel', cleanupTouch);
+      }
+      function onUpTouch(ev: PointerEvent) {
+        cleanupTouch();
+        if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) <= 10) {
+          usePlanner.getState().openCreator({ startMin: originMin, durationMin: 15, anchorRect: null });
+        }
+      }
+      window.addEventListener('pointermove', onMoveTouch);
+      window.addEventListener('pointerup', onUpTouch);
+      window.addEventListener('pointercancel', cleanupTouch);
+      return;
+    }
+
     let paint = { startMin: originMin, durMin: 15 };
     state.setDragPreview(paint);
 
@@ -286,11 +324,20 @@ export function Planner({
   const wellbeingReport = analyzeWellbeing(doc, settings.wellbeing);
   const hoveredIssue = wellbeingReport.issues.find((i) => i.id === hoveredWellbeingIssueId) ?? null;
 
+  const pendingTodoistCount = secretsStatus.hasTodoistToken
+    ? (() => {
+        const g = groupSidebarTasks(doc, todoistTasks, todayISO());
+        return g.overdue.length + g.primary.length + g.carryOver.length;
+      })()
+    : 0;
+  const hasMediaAlert = todayBdays.length > 0 || dayTvItems.length > 0 || dayMovies.length > 0;
+
   return (
     <div
       className="stage"
+      data-mobile-tab={mobileTab}
       onPointerDown={(e) => {
-        if (!(e.target as HTMLElement).closest('.grid')) select(null);
+        if (!(e.target as HTMLElement).closest('.grid, .block-bar')) select(null);
       }}
     >
       <div
@@ -602,6 +649,7 @@ export function Planner({
             const hasSnackWarn = wellbeingReport.issues.some(
               (iss) => iss.fixKind === 'snack' && iss.endMin > rowStart && iss.startMin < rowEnd,
             );
+            const isNowHour = showNowSlider && h === nowHour;
             const hourWarnClass = hasBreakWarn
               ? ' grid__hour--warn-break'
               : hasSnackWarn
@@ -609,7 +657,9 @@ export function Planner({
                 : '';
             return (
               <div className="grid__row" key={h}>
-                <div className={`grid__hour${hourWarnClass}`}>{String(h).padStart(2, '0')}</div>
+                <div className={`grid__hour${hourWarnClass}${isNowHour ? ' grid__hour--now' : ''}`}>
+                  {String(h).padStart(2, '0')}
+                </div>
                 <div className="grid__cells">
                   {[1, 3, 5, 7].map((n) => (
                     <div key={`h${n}`} className="col col--half" style={{ left: `${(n / 8) * 100}%` }} />
@@ -726,6 +776,50 @@ export function Planner({
       </div>
 
       <TodoistSidebar onOpenSettings={onOpenSettings} />
+
+      {mobileTab === 'media' && (
+        <MobileSummaryPanel
+          activeBooks={activeBooks}
+          dayTvItems={dayTvItems}
+          dayMovies={dayMovies}
+          todayBdays={todayBdays}
+          upcomingBirthdays={upcomingBirthdays}
+          allDayEvents={allDayEvents}
+          onOpenBooks={openBooks}
+          onOpenTvShows={openTvShows}
+          onOpenMovies={openMovies}
+          onSwitchToDay={() => setMobileTab('day')}
+        />
+      )}
+
+      {mobileTab === 'day' && (
+        <button
+          type="button"
+          className="mobile-fab no-print"
+          aria-label={t.mobileQuickAddFab}
+          title={t.addBlockTitle}
+          onClick={() => {
+            const preferred = doc.date === todayISO()
+              ? now.getHours() * 60 + now.getMinutes()
+              : doc.startHour * 60;
+            const slot = findNextFreeSlot(doc, 30, preferred);
+            usePlanner.getState().openCreator({ startMin: slot, durationMin: 30, anchorRect: null });
+          }}
+        >
+          <PlusIcon size={22} />
+        </button>
+      )}
+
+      <MobileNav
+        activeTab={mobileTab}
+        onChangeTab={(nextTab) => {
+          select(null);
+          setMobileTab(nextTab);
+        }}
+        pendingTasksCount={pendingTodoistCount}
+        mediaAlertDot={hasMediaAlert}
+      />
+
       {!onOpenTvShows && localTvOpen && <TvShowsDialog onClose={() => setLocalTvOpen(false)} />}
       {!onOpenBooks && localBooksOpen && <BooksDialog onClose={() => setLocalBooksOpen(false)} />}
       {!onOpenMovies && localMoviesOpen && <MoviesDialog onClose={() => setLocalMoviesOpen(false)} />}

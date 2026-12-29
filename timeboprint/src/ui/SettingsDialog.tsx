@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { normalizeName } from '../../shared/date.ts';
 import type { TodoistProjectRule } from '../../shared/types.ts';
-import { api } from '../api/client';
+import { api, type NetworkInfoResponse } from '../api/client';
 import {
   DEFAULT_SETTINGS,
   DEFAULT_WATCH_TIMES,
@@ -13,6 +13,7 @@ import { resolveWellbeingSettings } from '../core/wellbeing';
 import { inspectLegacyLocalStorage } from '../persistence/legacyImport';
 import { useT } from '../i18n';
 import { usePlanner } from '../store/usePlanner';
+import { CompanionPairingCard } from './CompanionPairingCard';
 import { ServerUrlInput } from './ServerUrlInput';
 
 export type SettingsTab = 'general' | 'routines' | 'wellbeing' | 'media' | 'integrations' | 'backup';
@@ -79,6 +80,30 @@ export function SettingsDialog({
   const [savingCreds, setSavingCreds] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<{ percent: number; status: string } | null>(null);
   const [updateInstallErr, setUpdateInstallErr] = useState<string | null>(null);
+  const [networkInfo, setNetworkInfo] = useState<NetworkInfoResponse | null>(null);
+  const [networkLoading, setNetworkLoading] = useState(true);
+  const [networkUnavailable, setNetworkUnavailable] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getNetworkInfo()
+      .then((info) => {
+        if (cancelled) return;
+        setNetworkInfo(info);
+        setNetworkUnavailable(false);
+        setNetworkLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setNetworkInfo(null);
+        setNetworkUnavailable(true);
+        setNetworkLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const webview = window.chrome?.webview;
@@ -908,6 +933,12 @@ export function SettingsDialog({
 
             {effectiveTab === 'integrations' && (
               <>
+                <CompanionPairingCard
+                  networkInfo={networkInfo}
+                  loading={networkLoading}
+                  unavailable={networkUnavailable}
+                />
+
                 <div className="settings-card">
                   <div className="settings-card__head">
                     <div className="settings-card__title">{t.gcalHeading}</div>

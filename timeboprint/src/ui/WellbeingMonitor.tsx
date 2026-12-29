@@ -217,6 +217,7 @@ export function WellbeingMonitor({
       <button
         type="button"
         className={`btn wellbeing-pill ${hasWarn ? 'wellbeing-pill--warn' : 'wellbeing-pill--ok'}`}
+        data-count={hasWarn ? String(count) : undefined}
         aria-expanded={open}
         aria-label={hasWarn ? t.wellbeingPillWarn(count) : t.wellbeingPillOk}
         title={hasWarn ? t.wellbeingTitleWarn(count) : t.wellbeingTitleOk}
@@ -230,23 +231,23 @@ export function WellbeingMonitor({
         {!hasWarn ? (
           <>
             <span className="dot dot--ok" />
-            <span>{t.wellbeingPillOkShort}</span>
+            <span className="wellbeing-pill__label-full">{t.wellbeingPillOkShort}</span>
           </>
         ) : (
           <>
             {breakCount > 0 && (
               <span className="wellbeing-pill__part wellbeing-pill__part--break">
                 <BreakIcon />
-                <span>{t.wellbeingMissingBreaks(breakCount)}</span>
+                <span className="wellbeing-pill__label-full">{t.wellbeingMissingBreaks(breakCount)}</span>
               </span>
             )}
             {breakCount > 0 && snackCount > 0 && (
-              <span className="wellbeing-pill__sep" aria-hidden="true">·</span>
+              <span className="wellbeing-pill__sep wellbeing-pill__label-full" aria-hidden="true">·</span>
             )}
             {snackCount > 0 && (
               <span className="wellbeing-pill__part wellbeing-pill__part--snack">
                 <SnackIcon />
-                <span>{t.wellbeingMissingSnacks(snackCount)}</span>
+                <span className="wellbeing-pill__label-full">{t.wellbeingMissingSnacks(snackCount)}</span>
               </span>
             )}
           </>
