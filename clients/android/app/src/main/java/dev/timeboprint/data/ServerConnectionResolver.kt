@@ -178,6 +178,10 @@ object ServerConnectionResolver {
         ) {
             return null
         }
+        val afterScheme = trimmed.substringAfter("://").trim().trimEnd('/')
+        if (afterScheme.isEmpty()) {
+            return null
+        }
         val parsed = parseStructuredUrl(trimmed)
         val hostOnly = parsed.host.substringBefore('/').trim()
         if (hostOnly.isEmpty() || hostOnly.any { it.isWhitespace() }) {
