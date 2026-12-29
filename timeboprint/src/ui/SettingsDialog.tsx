@@ -490,6 +490,14 @@ export function SettingsDialog({
                           >
                             {t.updateInstallBtn} (v{updateInfo.latestVersion})
                           </button>
+                        ) : window.timeboAndroid ? (
+                          <button
+                            type="button"
+                            className="btn btn--primary btn--sm"
+                            onClick={() => window.timeboAndroid?.installUpdate()}
+                          >
+                            {t.updateInstallBtn} (v{updateInfo.latestVersion})
+                          </button>
                         ) : (
                           updateInfo.releaseUrl && (
                             <a

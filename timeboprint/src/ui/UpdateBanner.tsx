@@ -11,6 +11,10 @@ interface DesktopBridge {
 declare global {
   interface Window {
     timeboDesktop?: DesktopBridge;
+    timeboAndroid?: {
+      checkForUpdates: () => void;
+      installUpdate: () => void;
+    };
     chrome?: {
       webview?: {
         addEventListener: (event: string, listener: (e: { data: unknown }) => void) => void;
@@ -58,6 +62,13 @@ export function UpdateBanner() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [updateInfo?.updateAvailable, updateDismissed, progress, dismissUpdateBanner]);
+
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.userAgent.includes('TimeboPrintAndroid')
+  ) {
+    return null;
+  }
 
   if (!updateInfo?.updateAvailable || !updateInfo.latestVersion || updateDismissed) {
     return null;

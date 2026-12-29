@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import dev.timeboprint.BuildConfig
 import dev.timeboprint.data.ConnectionKind
 import dev.timeboprint.ui.TimeboUiState
 import dev.timeboprint.ui.UpdateAvailableBanner
@@ -66,6 +68,7 @@ fun PhoneWebScreen(
     onAttemptFailover: () -> Unit,
     onWebViewOffline: (String?) -> Unit,
     onWebViewOnline: () -> Unit,
+    onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
 ) {
@@ -87,6 +90,9 @@ fun PhoneWebScreen(
     val latestOnAttemptFailover by rememberUpdatedState(onAttemptFailover)
     val latestOnWebViewOffline by rememberUpdatedState(onWebViewOffline)
     val latestOnWebViewOnline by rememberUpdatedState(onWebViewOnline)
+    val latestOnCheckUpdates by rememberUpdatedState(onCheckUpdates)
+    val latestOnDownloadUpdate by rememberUpdatedState(onDownloadUpdate)
+    val latestHasUpdate by rememberUpdatedState(state.availableUpdate != null)
 
     BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
@@ -202,6 +208,28 @@ fun PhoneWebScreen(
                         settings.builtInZoomControls = false
                         settings.displayZoomControls = false
                         settings.allowFileAccess = false
+                        settings.userAgentString = "${settings.userAgentString} TimeboPrintAndroid/${BuildConfig.VERSION_NAME}"
+
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun checkForUpdates() {
+                                    post { latestOnCheckUpdates() }
+                                }
+
+                                @JavascriptInterface
+                                fun installUpdate() {
+                                    post {
+                                        if (latestHasUpdate) {
+                                            latestOnDownloadUpdate()
+                                        } else {
+                                            latestOnCheckUpdates()
+                                        }
+                                    }
+                                }
+                            },
+                            "timeboAndroid",
+                        )
 
                         val cm = CookieManager.getInstance()
                         cm.setAcceptCookie(true)
