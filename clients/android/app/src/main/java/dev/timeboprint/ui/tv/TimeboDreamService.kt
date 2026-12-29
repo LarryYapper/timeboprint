@@ -21,13 +21,18 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import dev.timeboprint.data.ChimeMode
 import dev.timeboprint.data.ConnectionKind
+import dev.timeboprint.data.DimMode
+import dev.timeboprint.data.SecondsDisplayMode
 import dev.timeboprint.data.ServerConnectionResolver
 import dev.timeboprint.data.SessionStore
 import dev.timeboprint.data.TimeboApiClient
 import dev.timeboprint.data.TvNowResponse
+import dev.timeboprint.data.TvViewMode
 import dev.timeboprint.ui.theme.TimeboTheme
 import kotlinx.coroutines.delay
+import java.time.LocalTime
 
 /**
  * Optional Android TV Daydream / Screensaver rendering TimeboPrint's Pomodoro display.
@@ -78,7 +83,9 @@ class TimeboDreamService :
                 TimeboTheme {
                     var activeUrl by remember { mutableStateOf("") }
                     var connectionKind by remember { mutableStateOf(ConnectionKind.LOCAL) }
-                    var ambientDim by remember { mutableStateOf(false) }
+                    var dimMode by remember { mutableStateOf(DimMode.AUTO) }
+                    var secondsDisplayMode by remember { mutableStateOf(SecondsDisplayMode.FINAL_MINUTE) }
+                    var tvViewMode by remember { mutableStateOf(TvViewMode.STANDARD) }
                     var snapshot by remember { mutableStateOf<TvNowResponse?>(null) }
                     var fetchedAtMs by remember { mutableLongStateOf(0L) }
                     var lastSyncMs by remember { mutableLongStateOf(0L) }
@@ -87,8 +94,10 @@ class TimeboDreamService :
 
                     LaunchedEffect(refreshSignal) {
                         val cfg = sessionStore.load()
-                        ambientDim = cfg.ambientDimMode
-                        isScreenBright = !cfg.ambientDimMode
+                        dimMode = cfg.dimMode
+                        secondsDisplayMode = cfg.secondsDisplayMode
+                        tvViewMode = cfg.tvViewMode
+                        isScreenBright = !cfg.dimMode.isDimmedAt(LocalTime.now().hour)
 
                         if (!cfg.hasConfiguredServer) {
                             isOffline = true
@@ -155,7 +164,11 @@ class TimeboDreamService :
                         connectionKind = connectionKind,
                         isOffline = isOffline,
                         oledShiftEnabled = true, // Always protect OLED panels during screensaver mode
-                        ambientDimMode = ambientDim,
+                        dimMode = dimMode,
+                        secondsDisplayMode = secondsDisplayMode,
+                        chimeMode = ChimeMode.OFF,
+                        viewMode = tvViewMode,
+                        enableAudioCues = false,
                         onRequestImmediateRefresh = { refreshSignal++ },
                     )
                 }

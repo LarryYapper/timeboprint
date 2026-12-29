@@ -1,5 +1,7 @@
 package dev.timeboprint
 
+import dev.timeboprint.data.DimMode
+import dev.timeboprint.data.SecondsDisplayMode
 import dev.timeboprint.data.TvCountdownInterpolator
 import dev.timeboprint.data.TvNextBlock
 import dev.timeboprint.data.TvNowBlock
@@ -142,5 +144,36 @@ class TvCountdownInterpolationTest {
         assertEquals("in 14 min", TvCountdownInterpolator.formatStartsIn(840, isCzech = false))
         assertEquals("za 1 h 15 min", TvCountdownInterpolator.formatStartsIn(4500, isCzech = true))
         assertEquals("in 1h 15m", TvCountdownInterpolator.formatStartsIn(4500, isCzech = false))
+    }
+
+    @Test
+    fun formatsDisplayCountdownAcrossSecondsModesAndEvaluatesAutoEveningDim() {
+        // FINAL_MINUTE (default): calm minutes > 60s, switches to seconds in final 60s
+        assertEquals("42 min", TvCountdownInterpolator.formatDisplayCountdown(42 * 60, SecondsDisplayMode.FINAL_MINUTE))
+        assertEquals("42 min", TvCountdownInterpolator.formatDisplayCountdown(41 * 60 + 15, SecondsDisplayMode.FINAL_MINUTE))
+        assertEquals("1h 15m", TvCountdownInterpolator.formatDisplayCountdown(75 * 60, SecondsDisplayMode.FINAL_MINUTE))
+        assertEquals("2h", TvCountdownInterpolator.formatDisplayCountdown(120 * 60, SecondsDisplayMode.FINAL_MINUTE))
+        assertEquals("01:00", TvCountdownInterpolator.formatDisplayCountdown(60, SecondsDisplayMode.FINAL_MINUTE))
+        assertEquals("00:45", TvCountdownInterpolator.formatDisplayCountdown(45, SecondsDisplayMode.FINAL_MINUTE))
+
+        // OFF: never shows seconds
+        assertEquals("42 min", TvCountdownInterpolator.formatDisplayCountdown(41 * 60 + 15, SecondsDisplayMode.OFF))
+        assertEquals("< 1 min", TvCountdownInterpolator.formatDisplayCountdown(45, SecondsDisplayMode.OFF))
+        assertEquals("0 min", TvCountdownInterpolator.formatDisplayCountdown(0, SecondsDisplayMode.OFF))
+
+        // ALWAYS: full ticking MM:SS / H:MM:SS
+        assertEquals("41:15", TvCountdownInterpolator.formatDisplayCountdown(41 * 60 + 15, SecondsDisplayMode.ALWAYS))
+        assertEquals("1:15:00", TvCountdownInterpolator.formatDisplayCountdown(75 * 60, SecondsDisplayMode.ALWAYS))
+
+        // Auto evening dim: 20:00..06:59
+        assertTrue(DimMode.AUTO.isDimmedAt(20))
+        assertTrue(DimMode.AUTO.isDimmedAt(23))
+        assertTrue(DimMode.AUTO.isDimmedAt(0))
+        assertTrue(DimMode.AUTO.isDimmedAt(6))
+        assertFalse(DimMode.AUTO.isDimmedAt(7))
+        assertFalse(DimMode.AUTO.isDimmedAt(14))
+        assertFalse(DimMode.AUTO.isDimmedAt(19))
+        assertTrue(DimMode.ON.isDimmedAt(12))
+        assertFalse(DimMode.OFF.isDimmedAt(22))
     }
 }

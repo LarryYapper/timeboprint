@@ -193,7 +193,10 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             onRefreshNow = { viewModel.refreshTvNow(allowFailover = true) },
                             onToggleKeepScreenOn = viewModel::setKeepScreenOn,
-                            onToggleAmbientDim = viewModel::setAmbientDimMode,
+                            onChangeDimMode = viewModel::setDimMode,
+                            onChangeSecondsDisplayMode = viewModel::setSecondsDisplayMode,
+                            onChangeChimeMode = viewModel::setChimeMode,
+                            onChangeTvViewMode = viewModel::setTvViewMode,
                             onToggleOledShift = viewModel::setOledShiftEnabled,
                             onOpenServerConnection = viewModel::openConnectionSetup,
                             onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
@@ -240,6 +243,9 @@ class MainActivity : ComponentActivity() {
             ).show()
             runCatching {
                 unknownSourcesLauncher.launch(UpdateChecker.buildUnknownSourcesSettingsIntent(this))
+            }.onFailure {
+                // Some Android TV ROMs omit the per-app unknown-sources screen; fall back to system installer intent
+                fallbackFileProviderInstall(apkFile)
             }
             return
         }

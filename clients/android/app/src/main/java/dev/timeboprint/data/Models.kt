@@ -29,6 +29,8 @@ data class TvNowBlock(
     @SerialName("calendarName") val calendarName: String? = null,
     @SerialName("coverUrl") val coverUrl: String? = null,
     @SerialName("priority") val priority: Int? = null,
+    @SerialName("completed") val completed: Boolean = false,
+    @SerialName("isBreakOrMeal") val isBreakOrMeal: Boolean = false,
     @SerialName("elapsedSec") val elapsedSec: Int = 0,
     @SerialName("remainingSec") val remainingSec: Int = 0,
     @SerialName("totalSec") val totalSec: Int = 0,
@@ -51,7 +53,44 @@ data class TvNextBlock(
     @SerialName("calendarName") val calendarName: String? = null,
     @SerialName("coverUrl") val coverUrl: String? = null,
     @SerialName("priority") val priority: Int? = null,
+    @SerialName("completed") val completed: Boolean = false,
+    @SerialName("isBreakOrMeal") val isBreakOrMeal: Boolean = false,
     @SerialName("startsInSec") val startsInSec: Int = 0,
+)
+
+@Serializable
+data class TvTimelineBlock(
+    @SerialName("id") val id: String = "",
+    @SerialName("label") val label: String = "",
+    @SerialName("startMin") val startMin: Double = 0.0,
+    @SerialName("endMin") val endMin: Double = 0.0,
+    @SerialName("startTime") val startTime: String = "",
+    @SerialName("endTime") val endTime: String = "",
+    @SerialName("durationMin") val durationMin: Double = 0.0,
+    @SerialName("color") val color: String = "#e05a47",
+    @SerialName("source") val source: String = "manual",
+    @SerialName("sourceId") val sourceId: String? = null,
+    @SerialName("projectName") val projectName: String? = null,
+    @SerialName("calendarName") val calendarName: String? = null,
+    @SerialName("coverUrl") val coverUrl: String? = null,
+    @SerialName("priority") val priority: Int? = null,
+    @SerialName("completed") val completed: Boolean = false,
+    @SerialName("isBreakOrMeal") val isBreakOrMeal: Boolean = false,
+    @SerialName("status") val status: String = "upcoming",
+)
+
+@Serializable
+data class TvMediaItem(
+    @SerialName("id") val id: String = "",
+    @SerialName("kind") val kind: String = "tv",
+    @SerialName("title") val title: String = "",
+    @SerialName("coverUrl") val coverUrl: String = "",
+)
+
+@Serializable
+data class TvBirthdays(
+    @SerialName("today") val today: List<String> = emptyList(),
+    @SerialName("tomorrow") val tomorrow: List<String> = emptyList(),
 )
 
 @Serializable
@@ -66,6 +105,9 @@ data class TvNowResponse(
     @SerialName("currentBlock") val currentBlock: TvNowBlock? = null,
     @SerialName("nextBlock") val nextBlock: TvNextBlock? = null,
     @SerialName("upcomingBlocks") val upcomingBlocks: List<TvNextBlock> = emptyList(),
+    @SerialName("allBlocks") val allBlocks: List<TvTimelineBlock> = emptyList(),
+    @SerialName("todayMedia") val todayMedia: List<TvMediaItem> = emptyList(),
+    @SerialName("birthdays") val birthdays: TvBirthdays = TvBirthdays(),
     @SerialName("elapsedSec") val elapsedSec: Int = 0,
     @SerialName("remainingSec") val remainingSec: Int = 0,
     @SerialName("totalSec") val totalSec: Int = 0,
@@ -179,6 +221,47 @@ object TvCountdownInterpolator {
             "%d:%02d:%02d".format(hours, minutes, seconds)
         } else {
             "%02d:%02d".format(minutes, seconds)
+        }
+    }
+
+    /**
+     * Formats the active block countdown respecting [SecondsDisplayMode]:
+     * - [SecondsDisplayMode.ALWAYS]: exact `MM:SS` / `H:MM:SS`
+     * - [SecondsDisplayMode.FINAL_MINUTE]: calm rounded-up minutes (`42 min` / `1h 15m`), switching to `00:SS` in final 60s
+     * - [SecondsDisplayMode.OFF]: calm minutes only (`42 min` / `1h 15m` / `< 1 min`)
+     */
+    fun formatDisplayCountdown(
+        totalSec: Int,
+        mode: SecondsDisplayMode,
+    ): String {
+        val clamped = totalSec.coerceAtLeast(0)
+        return when (mode) {
+            SecondsDisplayMode.ALWAYS -> formatCountdown(clamped)
+            SecondsDisplayMode.FINAL_MINUTE -> {
+                if (clamped <= 60) {
+                    formatCountdown(clamped)
+                } else {
+                    formatCalmMinutes(clamped)
+                }
+            }
+            SecondsDisplayMode.OFF -> {
+                when {
+                    clamped == 0 -> "0 min"
+                    clamped < 60 -> "< 1 min"
+                    else -> formatCalmMinutes(clamped)
+                }
+            }
+        }
+    }
+
+    private fun formatCalmMinutes(totalSec: Int): String {
+        val totalMin = ceil(totalSec / 60.0).toInt().coerceAtLeast(1)
+        val hours = totalMin / 60
+        val mins = totalMin % 60
+        return when {
+            hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+            hours > 0 -> "${hours}h"
+            else -> "$totalMin min"
         }
     }
 

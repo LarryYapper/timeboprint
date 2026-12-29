@@ -12,7 +12,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,15 +35,27 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessLow
+import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -72,19 +87,28 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import dev.timeboprint.BuildConfig
 import dev.timeboprint.data.AppUpdateInfo
+import dev.timeboprint.data.ChimeMode
 import dev.timeboprint.data.ConnectionKind
+import dev.timeboprint.data.DimMode
 import dev.timeboprint.data.InterpolatedTvState
+import dev.timeboprint.data.SecondsDisplayMode
 import dev.timeboprint.data.TimeboApiClient
+import dev.timeboprint.data.TvBirthdays
 import dev.timeboprint.data.TvCountdownInterpolator
+import dev.timeboprint.data.TvMediaItem
 import dev.timeboprint.data.TvNextBlock
 import dev.timeboprint.data.TvNowBlock
 import dev.timeboprint.data.TvNowResponse
+import dev.timeboprint.data.TvTimelineBlock
+import dev.timeboprint.data.TvViewMode
 import dev.timeboprint.ui.TimeboUiState
 import dev.timeboprint.ui.theme.TimeboBrandMark
 import dev.timeboprint.ui.theme.TimeboColors
@@ -111,17 +135,30 @@ private const val POLL_INTERVAL_MS = 15_000L
 private const val OLED_SHIFT_INTERVAL_MS = 120_000L
 private const val STALE_THRESHOLD_MS = 45_000L
 
+private data class TransitionCueBanner(
+    val eyebrow: String,
+    val headline: String,
+    val accent: Color,
+    val durationMs: Long = 8_000L,
+)
+
 /**
- * Full-screen Android TV Pure Pomodoro Display (zero editing/planning controls).
- * Blocks Android TV Ambient Mode & Daydream screensavers (including Jellyfin/Wholphin) when
- * [TimeboUiState.config.keepScreenOn] is enabled (default ON).
+ * Full-screen Android TV Pomodoro Display (zero planning/editing controls).
+ *
+ * Remote D-pad shortcuts:
+ * - OK / Menu: Scrollable TV Settings Drawer (seconds mode, view mode, chimes, evening dim, updates)
+ * - Left / Right: Full Day Timeline overlay (Up/Down scrolls, Back/Left/Right closes)
+ * - Up / Down: Toggle Standard <-> Calm Minimal view mode
  */
 @Composable
 fun TvPomodoroScreen(
     state: TimeboUiState,
     onRefreshNow: () -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
-    onToggleAmbientDim: (Boolean) -> Unit,
+    onChangeDimMode: (DimMode) -> Unit,
+    onChangeSecondsDisplayMode: (SecondsDisplayMode) -> Unit,
+    onChangeChimeMode: (ChimeMode) -> Unit,
+    onChangeTvViewMode: (TvViewMode) -> Unit,
     onToggleOledShift: (Boolean) -> Unit,
     onOpenServerConnection: () -> Unit,
     onCheckUpdates: () -> Unit,
@@ -129,6 +166,7 @@ fun TvPomodoroScreen(
 ) {
     val rootView = LocalView.current
     val keepScreenOn = state.config.keepScreenOn
+    val isCzech = state.tvSnapshot?.isCzech ?: true
 
     // Belt-and-suspenders alongside WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON in MainActivity:
     // keeps root Compose view awake so Android TV Ambient Mode & Jellyfin/Wholphin screensavers never trigger.
@@ -140,14 +178,26 @@ fun TvPomodoroScreen(
     }
 
     var drawerOpen by remember { mutableStateOf(false) }
+    var timelineOpen by remember { mutableStateOf(false) }
     var showLaunchWhisper by remember { mutableStateOf(true) }
+    var modeToastText by remember { mutableStateOf<String?>(null) }
+
     val rootFocusRequester = remember { FocusRequester() }
     val drawerFirstItemFocusRequester = remember { FocusRequester() }
+    val timelineFocusRequester = remember { FocusRequester() }
 
-    // Brief 6-second launch whisper ("OK / Menu") bottom-right then fade to 0f
+    // Brief 6-second launch whisper bottom-right then fade to 0f
     LaunchedEffect(Unit) {
-        delay(6_000L)
+        delay(6_500L)
         showLaunchWhisper = false
+    }
+
+    // Auto-clear brief view-mode switch toast
+    LaunchedEffect(modeToastText) {
+        if (modeToastText != null) {
+            delay(2_200L)
+            modeToastText = null
+        }
     }
 
     // Periodic 15-second /api/tv/now polling
@@ -159,18 +209,19 @@ fun TvPomodoroScreen(
         }
     }
 
-    // Manage focus handoff cleanly between full-screen display and hidden D-pad drawer
-    LaunchedEffect(drawerOpen) {
+    // Manage focus handoff cleanly between main display, Day Timeline overlay, and Settings drawer
+    LaunchedEffect(drawerOpen, timelineOpen) {
         delay(60L)
-        if (drawerOpen) {
-            runCatching { drawerFirstItemFocusRequester.requestFocus() }
-        } else {
-            runCatching { rootFocusRequester.requestFocus() }
+        when {
+            drawerOpen -> runCatching { drawerFirstItemFocusRequester.requestFocus() }
+            timelineOpen -> runCatching { timelineFocusRequester.requestFocus() }
+            else -> runCatching { rootFocusRequester.requestFocus() }
         }
     }
 
-    BackHandler(enabled = drawerOpen) {
+    BackHandler(enabled = drawerOpen || timelineOpen) {
         drawerOpen = false
+        timelineOpen = false
     }
 
     Box(
@@ -181,25 +232,69 @@ fun TvPomodoroScreen(
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type == KeyEventType.KeyDown && keyEvent.nativeKeyEvent.repeatCount == 0) {
                     val code = keyEvent.nativeKeyEvent.keyCode
-                    if (!drawerOpen && (
-                            code == KeyEvent.KEYCODE_DPAD_CENTER ||
-                                code == KeyEvent.KEYCODE_ENTER ||
-                                code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-                                code == KeyEvent.KEYCODE_MENU
-                            )
-                    ) {
-                        drawerOpen = true
-                        return@onPreviewKeyEvent true
+
+                    if (timelineOpen) {
+                        if (
+                            code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                            code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                            code == KeyEvent.KEYCODE_BACK
+                        ) {
+                            timelineOpen = false
+                            return@onPreviewKeyEvent true
+                        }
+                        if (code == KeyEvent.KEYCODE_MENU) {
+                            timelineOpen = false
+                            drawerOpen = true
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent false
                     }
-                    if (drawerOpen && code == KeyEvent.KEYCODE_MENU) {
-                        drawerOpen = false
-                        return@onPreviewKeyEvent true
+
+                    if (drawerOpen) {
+                        if (code == KeyEvent.KEYCODE_MENU) {
+                            drawerOpen = false
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent false
+                    }
+
+                    // Main full-screen display shortcuts
+                    when (code) {
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER,
+                        KeyEvent.KEYCODE_MENU,
+                        -> {
+                            drawerOpen = true
+                            return@onPreviewKeyEvent true
+                        }
+
+                        KeyEvent.KEYCODE_DPAD_LEFT,
+                        KeyEvent.KEYCODE_DPAD_RIGHT,
+                        -> {
+                            timelineOpen = true
+                            return@onPreviewKeyEvent true
+                        }
+
+                        KeyEvent.KEYCODE_DPAD_UP,
+                        KeyEvent.KEYCODE_DPAD_DOWN,
+                        -> {
+                            val nextMode = state.config.tvViewMode.toggle()
+                            onChangeTvViewMode(nextMode)
+                            modeToastText = when {
+                                nextMode == TvViewMode.MINIMAL && isCzech -> "Klidný minimální režim"
+                                nextMode == TvViewMode.MINIMAL -> "Calm Minimal view"
+                                isCzech -> "Standardní zobrazení"
+                                else -> "Standard view"
+                            }
+                            return@onPreviewKeyEvent true
+                        }
                     }
                 }
                 false
             }
             .clickable(
-                enabled = !drawerOpen,
+                enabled = !drawerOpen && !timelineOpen,
                 onClick = { drawerOpen = true },
             ),
     ) {
@@ -211,13 +306,52 @@ fun TvPomodoroScreen(
             connectionKind = state.activeConnectionKind,
             isOffline = state.isOffline,
             oledShiftEnabled = state.config.oledShiftEnabled,
-            ambientDimMode = state.config.ambientDimMode,
+            dimMode = state.config.dimMode,
+            secondsDisplayMode = state.config.secondsDisplayMode,
+            chimeMode = state.config.chimeMode,
+            viewMode = state.config.tvViewMode,
+            availableUpdate = state.availableUpdate,
+            enableAudioCues = true,
             onRequestImmediateRefresh = onRefreshNow,
         )
 
-        // Brief 6-second launch whisper bottom-right ("OK / Menu")
+        // Brief view-mode switch pill at bottom-center
         AnimatedVisibility(
-            visible = showLaunchWhisper && !drawerOpen,
+            visible = modeToastText != null && !drawerOpen && !timelineOpen,
+            enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
+            exit = fadeOut(tween(400)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 22.dp),
+        ) {
+            modeToastText?.let { label ->
+                Row(
+                    modifier = Modifier
+                        .background(TimeboColors.Card.copy(alpha = 0.92f), RoundedCornerShape(999.dp))
+                        .border(1.dp, TimeboColors.Border, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = TimeboColors.Terracotta,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = label,
+                        color = TimeboColors.Ivory,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+
+        // Brief 6-second launch whisper bottom-right showing D-pad remote shortcuts
+        AnimatedVisibility(
+            visible = showLaunchWhisper && !drawerOpen && !timelineOpen,
             enter = fadeIn(tween(300)),
             exit = fadeOut(tween(700)),
             modifier = Modifier
@@ -239,7 +373,11 @@ fun TvPomodoroScreen(
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    text = "OK / Menu",
+                    text = if (isCzech) {
+                        "OK Nastavení · ◀▶ Plán dne · ▲▼ Minimal"
+                    } else {
+                        "OK Settings · ◀▶ Day Plan · ▲▼ Minimal"
+                    },
                     color = TimeboColors.Secondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -247,9 +385,9 @@ fun TvPomodoroScreen(
             }
         }
 
-        // Hidden-until-needed D-Pad Remote Drawer (right sheet 340dp wide, 55% black scrim)
+        // Scrim for Day Timeline overlay or Settings Drawer
         AnimatedVisibility(
-            visible = drawerOpen,
+            visible = drawerOpen || timelineOpen,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
             modifier = Modifier.fillMaxSize(),
@@ -257,11 +395,31 @@ fun TvPomodoroScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { drawerOpen = false },
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable {
+                        drawerOpen = false
+                        timelineOpen = false
+                    },
             )
         }
 
+        // Full Day Timeline Overlay (Left/Right remote shortcut)
+        AnimatedVisibility(
+            visible = timelineOpen,
+            enter = slideInHorizontally(tween(220)) { -it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally(tween(180)) { -it } + fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.CenterStart),
+        ) {
+            TvDayTimelineOverlay(
+                baseUrl = state.activeUrl,
+                snapshot = state.tvSnapshot,
+                isCzech = isCzech,
+                focusRequester = timelineFocusRequester,
+                onClose = { timelineOpen = false },
+            )
+        }
+
+        // Scrollable Hidden-until-needed D-Pad Remote Settings Drawer (right sheet 360dp wide)
         AnimatedVisibility(
             visible = drawerOpen,
             enter = slideInHorizontally(tween(220)) { it } + fadeIn(tween(180)),
@@ -269,8 +427,12 @@ fun TvPomodoroScreen(
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
             TvRemoteDrawer(
+                isCzech = isCzech,
+                secondsDisplayMode = state.config.secondsDisplayMode,
+                tvViewMode = state.config.tvViewMode,
+                chimeMode = state.config.chimeMode,
+                dimMode = state.config.dimMode,
                 keepScreenOn = state.config.keepScreenOn,
-                ambientDimMode = state.config.ambientDimMode,
                 oledShiftEnabled = state.config.oledShiftEnabled,
                 activeUrl = state.activeUrl,
                 connectionKind = state.activeConnectionKind,
@@ -278,8 +440,15 @@ fun TvPomodoroScreen(
                 availableUpdate = state.availableUpdate,
                 updateDownloadProgress = state.updateDownloadProgress,
                 firstItemFocusRequester = drawerFirstItemFocusRequester,
+                onCycleSecondsMode = { onChangeSecondsDisplayMode(state.config.secondsDisplayMode.next()) },
+                onToggleViewMode = { onChangeTvViewMode(state.config.tvViewMode.toggle()) },
+                onOpenDayTimeline = {
+                    drawerOpen = false
+                    timelineOpen = true
+                },
+                onCycleChimeMode = { onChangeChimeMode(state.config.chimeMode.next()) },
+                onCycleDimMode = { onChangeDimMode(state.config.dimMode.next()) },
                 onToggleKeepScreenOn = { onToggleKeepScreenOn(!state.config.keepScreenOn) },
-                onToggleAmbientDim = { onToggleAmbientDim(!state.config.ambientDimMode) },
                 onToggleOledShift = { onToggleOledShift(!state.config.oledShiftEnabled) },
                 onRefreshNow = {
                     onRefreshNow()
@@ -313,7 +482,12 @@ fun TvPomodoroDisplayContent(
     connectionKind: ConnectionKind,
     isOffline: Boolean,
     oledShiftEnabled: Boolean,
-    ambientDimMode: Boolean,
+    dimMode: DimMode = DimMode.AUTO,
+    secondsDisplayMode: SecondsDisplayMode = SecondsDisplayMode.FINAL_MINUTE,
+    chimeMode: ChimeMode = ChimeMode.TRANSITIONS_AND_WARNING,
+    viewMode: TvViewMode = TvViewMode.STANDARD,
+    availableUpdate: AppUpdateInfo? = null,
+    enableAudioCues: Boolean = false,
     onRequestImmediateRefresh: () -> Unit,
 ) {
     // 1-second local wall-clock & countdown interpolation ticker
@@ -364,6 +538,10 @@ fun TvPomodoroDisplayContent(
         }
     }
 
+    // Effective dim state (Auto evening dim 20:00-07:00, manual On, or Off)
+    val isEffectivelyDimmed = dimMode.isDimmedAt(wallTime.hour)
+    val isCzech = snapshot?.isCzech ?: true
+
     // When a block completes locally or a next block starts locally, immediately refresh from server
     var lastTriggeredSnapshotTime by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(interpolated?.shouldTriggerImmediateRefresh, fetchedAtMonotonicMs) {
@@ -373,19 +551,105 @@ fun TvPomodoroDisplayContent(
         }
     }
 
+    // Visual & optional harmonic audio transition cues on block changes & 3-min warning
+    var hasInitializedBlockTracking by remember { mutableStateOf(false) }
+    var lastObservedBlockId by remember { mutableStateOf<String?>(null) }
+    var warnedBlockId by remember { mutableStateOf<String?>(null) }
+    var activeTransitionBanner by remember { mutableStateOf<TransitionCueBanner?>(null) }
+
+    LaunchedEffect(interpolated?.currentBlock?.id, snapshot != null) {
+        if (snapshot == null) return@LaunchedEffect
+        val current = interpolated?.currentBlock
+        val currentId = current?.id
+
+        if (!hasInitializedBlockTracking) {
+            hasInitializedBlockTracking = true
+            lastObservedBlockId = currentId
+            return@LaunchedEffect
+        }
+
+        if (currentId != lastObservedBlockId) {
+            val previousId = lastObservedBlockId
+            lastObservedBlockId = currentId
+
+            if (current != null) {
+                val accent = parseBlockColor(current.color, TimeboColors.Terracotta)
+                val eyebrow = when {
+                    current.isBreakOrMeal && isCzech -> "ČAS NA PAUZU / JÍDLO"
+                    current.isBreakOrMeal -> "BREAK / MEAL TIME"
+                    isCzech -> "ZAČÍNÁ NOVÝ BLOK"
+                    else -> "STARTING NOW"
+                }
+                activeTransitionBanner = TransitionCueBanner(
+                    eyebrow = eyebrow,
+                    headline = "${current.label} · ${current.startTime}–${current.endTime}",
+                    accent = accent,
+                    durationMs = 8_500L,
+                )
+                if (enableAudioCues && !isEffectivelyDimmed && chimeMode != ChimeMode.OFF) {
+                    TvChimePlayer.playBlockStart(current.isBreakOrMeal)
+                }
+            } else if (previousId != null) {
+                activeTransitionBanner = TransitionCueBanner(
+                    eyebrow = if (isCzech) "BLOK DOKONČEN" else "BLOCK COMPLETE",
+                    headline = if (isCzech) "Volný čas — odpočiň si" else "Free time — take a breather",
+                    accent = TimeboColors.Teal,
+                    durationMs = 8_000L,
+                )
+                if (enableAudioCues && !isEffectivelyDimmed && chimeMode != ChimeMode.OFF) {
+                    TvChimePlayer.playBlockEnd()
+                }
+            }
+        }
+    }
+
+    // 3-minute heads-up chime + quiet visual cue
+    LaunchedEffect(interpolated?.currentBlock?.id, interpolated?.remainingSec) {
+        val current = interpolated?.currentBlock ?: return@LaunchedEffect
+        val rem = interpolated.remainingSec
+        if (rem in 175..180 && interpolated.totalSec > 240 && warnedBlockId != current.id) {
+            warnedBlockId = current.id
+            if (enableAudioCues && !isEffectivelyDimmed && chimeMode == ChimeMode.TRANSITIONS_AND_WARNING) {
+                TvChimePlayer.playThreeMinuteWarning()
+            }
+            if (activeTransitionBanner == null) {
+                activeTransitionBanner = TransitionCueBanner(
+                    eyebrow = if (isCzech) "BLÍŽÍ SE KONEC" else "WRAPPING UP",
+                    headline = if (isCzech) "Zbývají 3 minuty · ${current.label}" else "3 minutes left · ${current.label}",
+                    accent = TimeboColors.Terracotta,
+                    durationMs = 6_000L,
+                )
+            }
+        }
+    }
+
+    // Auto-dismiss transition cue banner after its duration
+    LaunchedEffect(activeTransitionBanner) {
+        val cue = activeTransitionBanner ?: return@LaunchedEffect
+        delay(cue.durationMs)
+        if (activeTransitionBanner == cue) {
+            activeTransitionBanner = null
+        }
+    }
+
     val canvasColor by animateColorAsState(
-        targetValue = if (ambientDimMode) TimeboColors.AmbientDimCanvas else TimeboColors.Obsidian,
-        animationSpec = tween(500),
+        targetValue = if (isEffectivelyDimmed) TimeboColors.AmbientDimCanvas else TimeboColors.Obsidian,
+        animationSpec = tween(600),
         label = "tvCanvasColor",
     )
     val contentAlpha by animateFloatAsState(
-        targetValue = if (ambientDimMode) 0.62f else 1.0f,
-        animationSpec = tween(500),
+        targetValue = if (isEffectivelyDimmed) 0.62f else 1.0f,
+        animationSpec = tween(600),
         label = "tvContentAlpha",
     )
 
     val activeRawColor = parseBlockColor(interpolated?.currentBlock?.color, TimeboColors.Terracotta)
-    val ambientWashAlpha = if (ambientDimMode) 0.04f else 0.12f
+    val ambientWashAlpha = when {
+        viewMode == TvViewMode.MINIMAL && isEffectivelyDimmed -> 0.03f
+        viewMode == TvViewMode.MINIMAL -> 0.07f
+        isEffectivelyDimmed -> 0.04f
+        else -> 0.12f
+    }
 
     val isStale = lastSuccessfulSyncMs > 0L && (nowMonotonicMs - lastSuccessfulSyncMs) > STALE_THRESHOLD_MS
     val statusDotColor = when {
@@ -393,14 +657,15 @@ fun TvPomodoroDisplayContent(
         isStale -> TimeboColors.StatusStale
         else -> TimeboColors.StatusOk
     }
-    val isCzech = snapshot?.isCzech ?: true
+
+    val isMinimal = viewMode == TvViewMode.MINIMAL
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(canvasColor),
     ) {
-        // Subtle radial ambient wash behind top-left hero when a block is active
+        // Subtle radial ambient wash behind hero when a block is active
         if (interpolated?.currentBlock != null) {
             Box(
                 modifier = Modifier
@@ -413,7 +678,31 @@ fun TvPomodoroDisplayContent(
                             ),
                             center = Offset(240f, 160f),
                             radius = 780f,
-                        )
+                        ),
+                    ),
+            )
+        }
+
+        // Calm full-frame subtle glow border during visual block transition cues
+        AnimatedVisibility(
+            visible = activeTransitionBanner != null,
+            enter = fadeIn(tween(450)),
+            exit = fadeOut(tween(900)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val cueColor = activeTransitionBanner?.accent ?: TimeboColors.Terracotta
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(3.dp, cueColor.copy(alpha = if (isEffectivelyDimmed) 0.35f else 0.65f))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                cueColor.copy(alpha = if (isEffectivelyDimmed) 0.08f else 0.16f),
+                                Color.Transparent,
+                                Color.Transparent,
+                            ),
+                        ),
                     ),
             )
         }
@@ -435,6 +724,9 @@ fun TvPomodoroDisplayContent(
                 wallDate = wallDate,
                 wallTime = wallTime,
                 isCzech = isCzech,
+                isMinimal = isMinimal,
+                todayBirthdays = snapshot?.birthdays?.today.orEmpty(),
+                availableUpdate = availableUpdate,
             )
 
             // Zone 2: Center Hero Stage (weight 1f)
@@ -459,29 +751,81 @@ fun TvPomodoroDisplayContent(
                             baseUrl = baseUrl,
                             block = interpolated.currentBlock,
                             interpolated = interpolated,
+                            secondsDisplayMode = secondsDisplayMode,
+                            isMinimal = isMinimal,
                             isCzech = isCzech,
                         )
                     }
 
                     else -> {
                         TvFreeTimeHero(
+                            baseUrl = baseUrl,
                             wallTime = wallTime,
                             nextBlock = interpolated.nextBlock,
                             nextStartsInSec = interpolated.nextStartsInSec,
+                            todayMedia = snapshot?.todayMedia.orEmpty(),
+                            birthdays = snapshot?.birthdays ?: TvBirthdays(),
+                            secondsDisplayMode = secondsDisplayMode,
+                            isMinimal = isMinimal,
                             isCzech = isCzech,
                         )
                     }
                 }
             }
 
-            // Zone 3: Bottom Horizon Dock (~104dp)
-            TvBottomHorizonDock(
-                nextBlock = interpolated?.nextBlock,
-                nextStartsInSec = interpolated?.nextStartsInSec,
-                upcomingAfterNext = interpolated?.upcomingAfterNext.orEmpty(),
-                quote = snapshot?.quote.orEmpty(),
-                isCzech = isCzech,
-            )
+            // Zone 3: Bottom Horizon Dock (~104dp) — hidden in Calm Minimal mode
+            if (!isMinimal) {
+                TvBottomHorizonDock(
+                    nextBlock = interpolated?.nextBlock,
+                    nextStartsInSec = interpolated?.nextStartsInSec,
+                    upcomingAfterNext = interpolated?.upcomingAfterNext.orEmpty(),
+                    quote = snapshot?.quote.orEmpty(),
+                    isCzech = isCzech,
+                )
+            }
+        }
+
+        // Calm top-center transition banner (works even when TV is muted)
+        AnimatedVisibility(
+            visible = activeTransitionBanner != null,
+            enter = fadeIn(tween(320)) + slideInVertically(tween(320)) { -it },
+            exit = fadeOut(tween(550)) + slideOutVertically(tween(450)) { -it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 24.dp),
+        ) {
+            activeTransitionBanner?.let { cue ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(TimeboColors.Card.copy(alpha = 0.96f))
+                        .border(1.5.dp, cue.accent.copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(cue.accent, CircleShape),
+                    )
+                    Text(
+                        text = cue.eyebrow,
+                        color = readableAccentOnDark(cue.accent),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                    )
+                    Text(
+                        text = cue.headline,
+                        color = TimeboColors.Ivory,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
@@ -494,6 +838,9 @@ private fun TvTopUtilityStrip(
     wallDate: LocalDate,
     wallTime: LocalTime,
     isCzech: Boolean,
+    isMinimal: Boolean,
+    todayBirthdays: List<String>,
+    availableUpdate: AppUpdateInfo?,
 ) {
     val dateLabel = remember(wallDate, isCzech) {
         val locale = if (isCzech) Locale("cs", "CZ") else Locale.ENGLISH
@@ -517,13 +864,15 @@ private fun TvTopUtilityStrip(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             TimeboBrandMark(size = 20.dp)
-            Text(
-                text = "TIMEBOPRINT",
-                color = TimeboColors.Muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.7.sp,
-            )
+            if (!isMinimal) {
+                Text(
+                    text = "TIMEBOPRINT",
+                    color = TimeboColors.Muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.7.sp,
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(6.dp)
@@ -531,13 +880,13 @@ private fun TvTopUtilityStrip(
             )
             if (isOffline) {
                 Text(
-                    text = if (isCzech) "OFFLINE" else "OFFLINE",
+                    text = "OFFLINE",
                     color = TimeboColors.StatusOffline,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp,
                 )
-            } else if (connectionKind == ConnectionKind.REMOTE) {
+            } else if (!isMinimal && connectionKind == ConnectionKind.REMOTE) {
                 Text(
                     text = "REMOTE",
                     color = TimeboColors.Muted,
@@ -550,14 +899,75 @@ private fun TvTopUtilityStrip(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = dateLabel,
-                color = TimeboColors.Secondary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-            )
+            // Subtle today's birthday pill in top strip
+            if (!isMinimal && todayBirthdays.isNotEmpty()) {
+                val names = todayBirthdays.take(2).joinToString(", ")
+                val suffix = if (todayBirthdays.size > 2) " +${todayBirthdays.size - 2}" else ""
+                Row(
+                    modifier = Modifier
+                        .background(TimeboColors.Card, RoundedCornerShape(999.dp))
+                        .border(1.dp, TimeboColors.Ochre.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Cake,
+                        contentDescription = null,
+                        tint = TimeboColors.Ochre,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "$names$suffix",
+                        color = TimeboColors.Ivory.copy(alpha = 0.9f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // Quiet update badge when a newer APK is published on GitHub Releases
+            if (availableUpdate != null) {
+                Row(
+                    modifier = Modifier
+                        .background(TimeboColors.Terracotta.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                        .border(1.dp, TimeboColors.Terracotta.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SystemUpdate,
+                        contentDescription = null,
+                        tint = TimeboColors.Terracotta,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = if (isCzech) {
+                            "Aktualizace v${availableUpdate.versionName} · OK"
+                        } else {
+                            "Update v${availableUpdate.versionName} · OK"
+                        },
+                        color = TimeboColors.Ivory,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (!isMinimal) {
+                Text(
+                    text = dateLabel,
+                    color = TimeboColors.Secondary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
             Text(
                 text = timeLabel,
                 color = TimeboColors.Ivory,
@@ -576,6 +986,8 @@ private fun TvActiveBlockHero(
     baseUrl: String,
     block: TvNowBlock,
     interpolated: InterpolatedTvState,
+    secondsDisplayMode: SecondsDisplayMode,
+    isMinimal: Boolean,
     isCzech: Boolean,
 ) {
     val rawAccent = parseBlockColor(block.color, TimeboColors.Terracotta)
@@ -584,8 +996,11 @@ private fun TvActiveBlockHero(
         TimeboApiClient.resolveMediaUrl(baseUrl, block.coverUrl)
     }
 
-    val countdownText = TvCountdownInterpolator.formatCountdown(interpolated.remainingSec)
-    val hasHours = interpolated.remainingSec >= 3600
+    val countdownText = TvCountdownInterpolator.formatDisplayCountdown(
+        totalSec = interpolated.remainingSec,
+        mode = secondsDisplayMode,
+    )
+    val isCompactNumeric = countdownText.length >= 7
     val isFinalThreeMinutes = interpolated.remainingSec in 1..180
 
     val timerColor by animateColorAsState(
@@ -594,7 +1009,6 @@ private fun TvActiveBlockHero(
         label = "timerUrgencyColor",
     )
 
-    // Smooth linear progress interpolation per Screenrove interior-progress-bar guidance
     val animatedProgress by animateFloatAsState(
         targetValue = interpolated.progress.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 900, easing = LinearEasing),
@@ -607,6 +1021,90 @@ private fun TvActiveBlockHero(
     val contextTag = block.projectName?.takeIf { it.isNotBlank() }
         ?: block.calendarName?.takeIf { it.isNotBlank() }
 
+    if (isMinimal) {
+        // Ultra-serene centered layout: current block, calm minutes left, precision progress bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.78f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(rawAccent, CircleShape),
+                )
+                Text(
+                    text = "${block.startTime} – ${block.endTime}",
+                    color = legibleAccent,
+                    style = TextStyle(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.4.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+
+            Text(
+                text = block.label,
+                color = TimeboColors.Ivory,
+                fontSize = 44.sp,
+                lineHeight = 50.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.8).sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Text(
+                text = countdownText,
+                color = timerColor,
+                style = TextStyle(
+                    fontSize = if (isCompactNumeric) 104.sp else 128.sp,
+                    lineHeight = if (isCompactNumeric) 108.sp else 132.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-3.0).sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.82f)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(TimeboColors.Ivory.copy(alpha = 0.12f)),
+            ) {
+                val fillFraction = animatedProgress.coerceAtLeast(0.008f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth(fillFraction)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(rawAccent),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .fillMaxHeight()
+                            .background(TimeboColors.Ivory),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // Standard 3-zone editorial hero
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -630,7 +1128,6 @@ private fun TvActiveBlockHero(
                 )
             }
         } else {
-            // Crisp 6dp Bauhaus vertical accent stripe in pure block pigment
             Box(
                 modifier = Modifier
                     .width(6.dp)
@@ -645,7 +1142,6 @@ private fun TvActiveBlockHero(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Eyebrow: dot + PRÁVĚ TEĎ · 10:00 – 11:30 (+ optional project/calendar tag)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -683,7 +1179,6 @@ private fun TvActiveBlockHero(
                 }
             }
 
-            // Block title (40sp Bold, max 2 lines)
             Text(
                 text = block.label,
                 color = TimeboColors.Ivory,
@@ -695,7 +1190,6 @@ private fun TvActiveBlockHero(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // Massive tabular countdown timer + quiet percentage/duration sub-label
             Row(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -704,8 +1198,8 @@ private fun TvActiveBlockHero(
                     text = countdownText,
                     color = timerColor,
                     style = TextStyle(
-                        fontSize = if (hasHours) 96.sp else 120.sp,
-                        lineHeight = if (hasHours) 100.sp else 122.sp,
+                        fontSize = if (isCompactNumeric) 94.sp else 118.sp,
+                        lineHeight = if (isCompactNumeric) 98.sp else 120.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-3.0).sp,
                         fontFeatureSettings = "tnum",
@@ -728,7 +1222,6 @@ private fun TvActiveBlockHero(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Precision Bauhaus horizontal progress bar (10dp height, 5dp radius, 3dp ivory leading cap)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(
                     modifier = Modifier
@@ -785,13 +1278,28 @@ private fun TvActiveBlockHero(
 
 @Composable
 private fun TvFreeTimeHero(
+    baseUrl: String,
     wallTime: LocalTime,
     nextBlock: TvNextBlock?,
     nextStartsInSec: Int?,
+    todayMedia: List<TvMediaItem>,
+    birthdays: TvBirthdays,
+    secondsDisplayMode: SecondsDisplayMode,
+    isMinimal: Boolean,
     isCzech: Boolean,
 ) {
     val hhmm = remember(wallTime) { "%02d:%02d".format(wallTime.hour, wallTime.minute) }
+    val showClockSeconds = secondsDisplayMode == SecondsDisplayMode.ALWAYS
     val ss = remember(wallTime) { ":%02d".format(wallTime.second) }
+
+    val resolvedMedia = remember(baseUrl, todayMedia) {
+        todayMedia.take(5).mapNotNull { item ->
+            val url = TimeboApiClient.resolveMediaUrl(baseUrl, item.coverUrl) ?: return@mapNotNull null
+            item to url
+        }
+    }
+
+    val hasBirthdays = birthdays.today.isNotEmpty() || birthdays.tomorrow.isNotEmpty()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -811,23 +1319,25 @@ private fun TvFreeTimeHero(
                 text = hhmm,
                 color = TimeboColors.Ivory,
                 style = TextStyle(
-                    fontSize = 124.sp,
-                    lineHeight = 128.sp,
+                    fontSize = if (isMinimal) 136.sp else 118.sp,
+                    lineHeight = if (isMinimal) 140.sp else 122.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-3.5).sp,
                     fontFeatureSettings = "tnum",
                 ),
             )
-            Text(
-                text = ss,
-                color = TimeboColors.Muted,
-                style = TextStyle(
-                    fontSize = 42.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                ),
-                modifier = Modifier.padding(bottom = 18.dp),
-            )
+            if (showClockSeconds) {
+                Text(
+                    text = ss,
+                    color = TimeboColors.Muted,
+                    style = TextStyle(
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    modifier = Modifier.padding(bottom = 18.dp),
+                )
+            }
         }
 
         if (nextBlock != null) {
@@ -859,7 +1369,7 @@ private fun TvFreeTimeHero(
                         append(nextBlock.label)
                     },
                     color = TimeboColors.Ivory.copy(alpha = 0.92f),
-                    fontSize = 24.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -869,9 +1379,98 @@ private fun TvFreeTimeHero(
             Text(
                 text = if (isCzech) "Dnešní plán hotov" else "All done for today",
                 color = TimeboColors.Secondary,
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Medium,
             )
+        }
+
+        // Quiet Free-Time glance: Today's planned book/TV/movie posters + Today/Tomorrow birthdays
+        if (!isMinimal && (resolvedMedia.isNotEmpty() || hasBirthdays)) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                if (resolvedMedia.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        resolvedMedia.forEach { (item, url) ->
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 48.dp, height = 72.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(TimeboColors.Card)
+                                    .border(1.dp, TimeboColors.Border, RoundedCornerShape(6.dp)),
+                            ) {
+                                AsyncImage(
+                                    model = url,
+                                    contentDescription = item.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (hasBirthdays) {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(TimeboColors.Card.copy(alpha = 0.85f))
+                            .border(1.dp, TimeboColors.Border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (birthdays.today.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Cake,
+                                    contentDescription = null,
+                                    tint = TimeboColors.Ochre,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = (if (isCzech) "Dnes: " else "Today: ") +
+                                        birthdays.today.joinToString(", "),
+                                    color = TimeboColors.Ivory,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (birthdays.tomorrow.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Cake,
+                                    contentDescription = null,
+                                    tint = TimeboColors.Terracotta,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = (if (isCzech) "Zítra: " else "Tomorrow: ") +
+                                        birthdays.tomorrow.joinToString(", "),
+                                    color = TimeboColors.Secondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -929,7 +1528,7 @@ private fun TvBottomHorizonDock(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Left (weight 1.15f): Quiet Up-Next Card (#1C1A17 + 1dp hairline + 4dp left color stripe)
+        // Left (weight 1.15f): Quiet Up-Next Card
         Box(
             modifier = Modifier
                 .weight(1.15f)
@@ -1031,7 +1630,7 @@ private fun TvBottomHorizonDock(
             }
         }
 
-        // Right (weight 1f): Subtle upcoming timeline strip (stepped opacity 0.85 -> 0.65 -> 0.45)
+        // Right (weight 1f): Subtle upcoming timeline strip
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -1093,10 +1692,280 @@ private fun TvBottomHorizonDock(
     }
 }
 
+/**
+ * Full-day read-only D-pad scrollable timeline overlay (opened via Left/Right on the TV remote).
+ */
+@Composable
+private fun TvDayTimelineOverlay(
+    baseUrl: String,
+    snapshot: TvNowResponse?,
+    isCzech: Boolean,
+    focusRequester: FocusRequester,
+    onClose: () -> Unit,
+) {
+    // Build full list from server's `allBlocks`, or fall back cleanly if connected to an older server
+    val timelineBlocks = remember(snapshot) {
+        val raw = snapshot?.allBlocks.orEmpty()
+        if (raw.isNotEmpty()) {
+            raw
+        } else {
+            buildList {
+                snapshot?.currentBlock?.let { cur ->
+                    add(
+                        TvTimelineBlock(
+                            id = cur.id,
+                            label = cur.label,
+                            startMin = cur.startMin,
+                            endMin = cur.endMin,
+                            startTime = cur.startTime,
+                            endTime = cur.endTime,
+                            durationMin = cur.durationMin,
+                            color = cur.color,
+                            source = cur.source,
+                            coverUrl = cur.coverUrl,
+                            completed = cur.completed,
+                            isBreakOrMeal = cur.isBreakOrMeal,
+                            status = "current",
+                        ),
+                    )
+                }
+                snapshot?.upcomingBlocks.orEmpty().forEach { up ->
+                    add(
+                        TvTimelineBlock(
+                            id = up.id,
+                            label = up.label,
+                            startMin = up.startMin,
+                            endMin = up.endMin,
+                            startTime = up.startTime,
+                            endTime = up.endTime,
+                            durationMin = up.durationMin,
+                            color = up.color,
+                            source = up.source,
+                            coverUrl = up.coverUrl,
+                            completed = up.completed,
+                            isBreakOrMeal = up.isBreakOrMeal,
+                            status = "upcoming",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    val currentIndex = remember(timelineBlocks) {
+        timelineBlocks.indexOfFirst { it.status == "current" }
+            .takeIf { it >= 0 }
+            ?: timelineBlocks.indexOfFirst { it.status == "upcoming" }.coerceAtLeast(0)
+    }
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(timelineBlocks.size, currentIndex) {
+        if (timelineBlocks.isNotEmpty()) {
+            listState.scrollToItem((currentIndex - 1).coerceAtLeast(0))
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .width(460.dp)
+            .fillMaxHeight()
+            .background(TimeboColors.Card)
+            .border(1.dp, TimeboColors.Border)
+            .padding(horizontal = 24.dp, vertical = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ViewAgenda,
+                    contentDescription = null,
+                    tint = TimeboColors.Terracotta,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = if (isCzech) "Dnešní plán" else "Today's Schedule",
+                    color = TimeboColors.Ivory,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = if (isCzech) "◀▶ / Zpět" else "◀▶ / Back",
+                color = TimeboColors.Muted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+
+        if (timelineBlocks.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .focusable(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isCzech) "Na dnešek nejsou žádné bloky" else "No blocks scheduled today",
+                    color = TimeboColors.Muted,
+                    fontSize = 15.sp,
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 12.dp),
+            ) {
+                itemsIndexed(timelineBlocks, key = { idx, item -> "${item.id}-$idx" }) { idx, block ->
+                    val isCurrent = block.status == "current"
+                    val isPast = block.status == "past" || block.completed
+                    val blockColor = parseBlockColor(block.color, TimeboColors.Terracotta)
+                    val coverUrl = remember(baseUrl, block.coverUrl) {
+                        TimeboApiClient.resolveMediaUrl(baseUrl, block.coverUrl)
+                    }
+                    var rowFocused by remember { mutableStateOf(false) }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (idx == currentIndex) Modifier.focusRequester(focusRequester) else Modifier)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                when {
+                                    rowFocused -> TimeboColors.SurfaceElevated
+                                    isCurrent -> blockColor.copy(alpha = 0.16f)
+                                    else -> TimeboColors.Obsidian.copy(alpha = 0.55f)
+                                },
+                            )
+                            .border(
+                                width = if (rowFocused || isCurrent) 1.5.dp else 1.dp,
+                                color = when {
+                                    rowFocused -> TimeboColors.Terracotta
+                                    isCurrent -> blockColor.copy(alpha = 0.85f)
+                                    else -> TimeboColors.Border
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            .onFocusChanged { rowFocused = it.isFocused }
+                            .focusable()
+                            .clickable(onClick = onClose)
+                            .alpha(if (isPast && !isCurrent) 0.55f else 1f)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(blockColor),
+                        )
+
+                        Column(
+                            modifier = Modifier.width(52.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Text(
+                                text = block.startTime,
+                                color = if (isCurrent) TimeboColors.Ivory else TimeboColors.Secondary,
+                                style = TextStyle(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                            Text(
+                                text = block.endTime,
+                                color = TimeboColors.Muted,
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                        }
+
+                        if (coverUrl != null) {
+                            AsyncImage(
+                                model = coverUrl,
+                                contentDescription = block.label,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = 24.dp, height = 36.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = block.label,
+                                color = TimeboColors.Ivory,
+                                fontSize = 14.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                textDecoration = if (block.completed) TextDecoration.LineThrough else TextDecoration.None,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = TvCountdownInterpolator.formatDurationMin(block.durationMin),
+                                color = TimeboColors.Muted,
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                        }
+
+                        when {
+                            isCurrent -> {
+                                Text(
+                                    text = if (isCzech) "TEĎ" else "NOW",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(blockColor, RoundedCornerShape(999.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+
+                            isPast -> {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = TimeboColors.StatusOk,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TvRemoteDrawer(
+    isCzech: Boolean,
+    secondsDisplayMode: SecondsDisplayMode,
+    tvViewMode: TvViewMode,
+    chimeMode: ChimeMode,
+    dimMode: DimMode,
     keepScreenOn: Boolean,
-    ambientDimMode: Boolean,
     oledShiftEnabled: Boolean,
     activeUrl: String,
     connectionKind: ConnectionKind,
@@ -1104,21 +1973,78 @@ private fun TvRemoteDrawer(
     availableUpdate: AppUpdateInfo?,
     updateDownloadProgress: Int?,
     firstItemFocusRequester: FocusRequester,
+    onCycleSecondsMode: () -> Unit,
+    onToggleViewMode: () -> Unit,
+    onOpenDayTimeline: () -> Unit,
+    onCycleChimeMode: () -> Unit,
+    onCycleDimMode: () -> Unit,
     onToggleKeepScreenOn: () -> Unit,
-    onToggleAmbientDim: () -> Unit,
     onToggleOledShift: () -> Unit,
     onRefreshNow: () -> Unit,
     onOpenServerConnection: () -> Unit,
     onCheckOrDownloadUpdate: () -> Unit,
 ) {
+    val scrollState = rememberScrollState()
+    val hasPendingUpdate = availableUpdate != null || updateDownloadProgress != null
+
+    val secondsBadge = when (secondsDisplayMode) {
+        SecondsDisplayMode.OFF -> if (isCzech) "VYP" else "OFF"
+        SecondsDisplayMode.FINAL_MINUTE -> if (isCzech) "POSL. MIN" else "LAST MIN"
+        SecondsDisplayMode.ALWAYS -> if (isCzech) "VŽDY" else "ALWAYS"
+    }
+    val secondsSubtitle = when (secondsDisplayMode) {
+        SecondsDisplayMode.OFF -> if (isCzech) "Jen klidné minuty, žádné tikání" else "Calm minutes only, no ticking"
+        SecondsDisplayMode.FINAL_MINUTE -> if (isCzech) "Sekundy jen v poslední minutě" else "Seconds only in the final 60s"
+        SecondsDisplayMode.ALWAYS -> if (isCzech) "Přesné MM:SS a hodiny s :SS" else "Exact MM:SS & clock with :SS"
+    }
+
+    val viewBadge = when (tvViewMode) {
+        TvViewMode.STANDARD -> if (isCzech) "STAND." else "STD"
+        TvViewMode.MINIMAL -> if (isCzech) "MINIMAL" else "MINIMAL"
+    }
+
+    val chimeBadge = when (chimeMode) {
+        ChimeMode.OFF -> if (isCzech) "VYP" else "OFF"
+        ChimeMode.TRANSITIONS -> if (isCzech) "ZMĚNY" else "CHANGES"
+        ChimeMode.TRANSITIONS_AND_WARNING -> if (isCzech) "+3 MIN" else "+3 MIN"
+    }
+    val chimeSubtitle = when (chimeMode) {
+        ChimeMode.OFF -> if (isCzech) "Jen vizuální upozornění na obrazovce" else "Visual on-screen cues only"
+        ChimeMode.TRANSITIONS -> if (isCzech) "Jemný tón při změně bloku (ztlumí se v noci)" else "Soft chime on block change (quiet at night)"
+        ChimeMode.TRANSITIONS_AND_WARNING -> if (isCzech) "Změny bloků + tiché upozornění 3 min předem" else "Block changes + quiet 3-min heads-up"
+    }
+
+    val dimBadge = when (dimMode) {
+        DimMode.AUTO -> "20–07"
+        DimMode.ON -> if (isCzech) "ZAP" else "ON"
+        DimMode.OFF -> if (isCzech) "VYP" else "OFF"
+    }
+    val dimSubtitle = when (dimMode) {
+        DimMode.AUTO -> if (isCzech) "Automaticky ztlumí večer (20:00–07:00)" else "Auto-dims in the evening (20:00–07:00)"
+        DimMode.ON -> if (isCzech) "Trvale ztlumený noční režim" else "Always dimmed low-glare studio mode"
+        DimMode.OFF -> if (isCzech) "Plný jas po celý den" else "Full brightness all day"
+    }
+
+    val updateTitle = when {
+        updateDownloadProgress != null -> if (isCzech) "Stahování $updateDownloadProgress%" else "Downloading $updateDownloadProgress%"
+        availableUpdate != null -> if (isCzech) "Aktualizovat na v${availableUpdate.versionName}" else "Install Update v${availableUpdate.versionName}"
+        else -> if (isCzech) "Zkontrolovat aktualizace" else "Check for Updates"
+    }
+    val updateSubtitle = if (isCzech) {
+        "Aktuální verze v${BuildConfig.VERSION_NAME}"
+    } else {
+        "Current version v${BuildConfig.VERSION_NAME}"
+    }
+
     Column(
         modifier = Modifier
-            .width(340.dp)
+            .width(360.dp)
             .fillMaxHeight()
             .background(TimeboColors.Card)
             .border(1.dp, TimeboColors.Border)
-            .padding(horizontal = 20.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .verticalScroll(scrollState)
+            .padding(horizontal = 20.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
@@ -1127,7 +2053,7 @@ private fun TvRemoteDrawer(
             ) {
                 TimeboBrandMark(size = 20.dp)
                 Text(
-                    text = "Display Controls",
+                    text = if (isCzech) "Nastavení TV" else "TV Display Settings",
                     color = TimeboColors.Ivory,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -1142,62 +2068,110 @@ private fun TvRemoteDrawer(
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
+
+        // Surface available update right at the top so TV users can update in 2 clicks
+        if (hasPendingUpdate) {
+            TvDrawerActionRow(
+                icon = Icons.Default.SystemUpdate,
+                title = updateTitle,
+                subtitle = updateSubtitle,
+                badge = if (isCzech) "NOVÁ" else "NEW",
+                badgeActive = true,
+                modifier = Modifier.focusRequester(firstItemFocusRequester),
+                onClick = onCheckOrDownloadUpdate,
+            )
+        }
 
         TvDrawerActionRow(
-            icon = Icons.Default.ScreenLockPortrait,
-            title = "Keep Screen On",
-            subtitle = "Blocks Ambient Mode & screensavers",
-            badge = if (keepScreenOn) "ON" else "OFF",
-            badgeActive = keepScreenOn,
-            modifier = Modifier.focusRequester(firstItemFocusRequester),
-            onClick = onToggleKeepScreenOn,
+            icon = Icons.Default.Timer,
+            title = if (isCzech) "Zobrazení sekund" else "Countdown Seconds",
+            subtitle = secondsSubtitle,
+            badge = secondsBadge,
+            badgeActive = secondsDisplayMode != SecondsDisplayMode.OFF,
+            modifier = if (!hasPendingUpdate) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
+            onClick = onCycleSecondsMode,
+        )
+
+        TvDrawerActionRow(
+            icon = Icons.Default.Visibility,
+            title = if (isCzech) "Režim zobrazení" else "View Mode",
+            subtitle = if (isCzech) "Standardní nebo klidný minimální (▲▼)" else "Standard or Calm Minimal (▲▼)",
+            badge = viewBadge,
+            badgeActive = tvViewMode == TvViewMode.MINIMAL,
+            onClick = onToggleViewMode,
+        )
+
+        TvDrawerActionRow(
+            icon = Icons.Default.ViewAgenda,
+            title = if (isCzech) "Dnešní plán" else "Day Timeline",
+            subtitle = if (isCzech) "Zobrazit všechny dnešní bloky (◀▶)" else "Peek at all blocks for today (◀▶)",
+            onClick = onOpenDayTimeline,
+        )
+
+        TvDrawerActionRow(
+            icon = if (chimeMode == ChimeMode.OFF) Icons.Default.NotificationsOff else Icons.Default.Notifications,
+            title = if (isCzech) "Zvuky přechodů" else "Transition Chimes",
+            subtitle = chimeSubtitle,
+            badge = chimeBadge,
+            badgeActive = chimeMode != ChimeMode.OFF,
+            onClick = onCycleChimeMode,
         )
 
         TvDrawerActionRow(
             icon = Icons.Default.BrightnessLow,
-            title = "Ambient Dim",
-            subtitle = "Low-glare studio mode for evening",
-            badge = if (ambientDimMode) "ON" else "OFF",
-            badgeActive = ambientDimMode,
-            onClick = onToggleAmbientDim,
+            title = if (isCzech) "Večerní ztlumení" else "Evening Dim",
+            subtitle = dimSubtitle,
+            badge = dimBadge,
+            badgeActive = dimMode != DimMode.OFF,
+            onClick = onCycleDimMode,
+        )
+
+        TvDrawerActionRow(
+            icon = Icons.Default.ScreenLockPortrait,
+            title = if (isCzech) "Nevypínat obrazovku" else "Keep Screen On",
+            subtitle = if (isCzech) "Blokuje spořič a Ambient Mode" else "Blocks Ambient Mode & screensavers",
+            badge = if (keepScreenOn) (if (isCzech) "ZAP" else "ON") else (if (isCzech) "VYP" else "OFF"),
+            badgeActive = keepScreenOn,
+            onClick = onToggleKeepScreenOn,
         )
 
         TvDrawerActionRow(
             icon = Icons.Default.Tune,
-            title = "OLED Pixel Shift",
-            subtitle = "Gentle ±4dp drift every 2 min",
-            badge = if (oledShiftEnabled) "ON" else "OFF",
+            title = if (isCzech) "Posun OLED pixelů" else "OLED Pixel Shift",
+            subtitle = if (isCzech) "Jemný posun ±4dp každé 2 min" else "Gentle ±4dp drift every 2 min",
+            badge = if (oledShiftEnabled) (if (isCzech) "ZAP" else "ON") else (if (isCzech) "VYP" else "OFF"),
             badgeActive = oledShiftEnabled,
             onClick = onToggleOledShift,
         )
 
         TvDrawerActionRow(
             icon = Icons.Default.Refresh,
-            title = if (isRefreshing) "Refreshing…" else "Refresh Now",
-            subtitle = "Fetch latest schedule immediately",
+            title = when {
+                isRefreshing && isCzech -> "Obnovuji…"
+                isRefreshing -> "Refreshing…"
+                isCzech -> "Obnovit plán"
+                else -> "Refresh Now"
+            },
+            subtitle = if (isCzech) "Načíst aktuální rozvrh ze serveru" else "Fetch latest schedule immediately",
             onClick = onRefreshNow,
         )
 
         TvDrawerActionRow(
             icon = Icons.Default.Lan,
-            title = "Server Connection",
-            subtitle = "LAN discovery & Tailscale URLs",
+            title = if (isCzech) "Připojení k serveru" else "Server Connection",
+            subtitle = if (isCzech) "LAN vyhledávání a Tailscale URL" else "LAN discovery & Tailscale URLs",
             onClick = onOpenServerConnection,
         )
 
-        TvDrawerActionRow(
-            icon = Icons.Default.SystemUpdate,
-            title = when {
-                updateDownloadProgress != null -> "Downloading $updateDownloadProgress%"
-                availableUpdate != null -> "Install Update v${availableUpdate.versionName}"
-                else -> "Check for Updates"
-            },
-            subtitle = "Current version v${BuildConfig.VERSION_NAME}",
-            badge = if (availableUpdate != null) "NEW" else null,
-            badgeActive = availableUpdate != null,
-            onClick = onCheckOrDownloadUpdate,
-        )
+        if (!hasPendingUpdate) {
+            TvDrawerActionRow(
+                icon = Icons.Default.SystemUpdate,
+                title = updateTitle,
+                subtitle = updateSubtitle,
+                onClick = onCheckOrDownloadUpdate,
+            )
+        }
     }
 }
 
@@ -1220,7 +2194,7 @@ private fun TvDrawerActionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 50.dp)
             .scale(scale)
             .clip(RoundedCornerShape(10.dp))
             .background(if (focused) TimeboColors.SurfaceElevated else TimeboColors.Obsidian.copy(alpha = 0.55f))
@@ -1232,7 +2206,7 @@ private fun TvDrawerActionRow(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 13.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1240,7 +2214,7 @@ private fun TvDrawerActionRow(
             imageVector = icon,
             contentDescription = null,
             tint = if (focused) TimeboColors.Terracotta else TimeboColors.Secondary,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(19.dp),
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
@@ -1263,14 +2237,14 @@ private fun TvDrawerActionRow(
             Text(
                 text = badge,
                 color = if (badgeActive) Color.White else TimeboColors.Muted,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .background(
                         if (badgeActive) TimeboColors.Terracotta else TimeboColors.SurfaceElevated,
                         RoundedCornerShape(999.dp),
                     )
-                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
     }

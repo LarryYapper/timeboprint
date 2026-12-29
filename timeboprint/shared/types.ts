@@ -334,6 +334,8 @@ export interface BootstrapResponse {
   day: DayDoc;
 }
 
+export type TvBlockTimelineStatus = 'past' | 'current' | 'upcoming';
+
 export interface TvNowBlockDTO {
   id: string;
   label: string;
@@ -349,6 +351,8 @@ export interface TvNowBlockDTO {
   calendarName?: string;
   coverUrl?: string;
   priority?: 1 | 2 | 3 | 4;
+  completed?: boolean;
+  isBreakOrMeal?: boolean;
   elapsedSec: number;
   remainingSec: number;
   totalSec: number;
@@ -370,7 +374,41 @@ export interface TvNextBlockDTO {
   calendarName?: string;
   coverUrl?: string;
   priority?: 1 | 2 | 3 | 4;
+  completed?: boolean;
+  isBreakOrMeal?: boolean;
   startsInSec: number;
+}
+
+export interface TvTimelineBlockDTO {
+  id: string;
+  label: string;
+  startMin: number;
+  endMin: number;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  color: string;
+  source: BlockSource;
+  sourceId?: string;
+  projectName?: string;
+  calendarName?: string;
+  coverUrl?: string;
+  priority?: 1 | 2 | 3 | 4;
+  completed?: boolean;
+  isBreakOrMeal?: boolean;
+  status: TvBlockTimelineStatus;
+}
+
+export interface TvMediaItemDTO {
+  id: string;
+  kind: 'book' | 'tv' | 'movie';
+  title: string;
+  coverUrl: string;
+}
+
+export interface TvBirthdaysDTO {
+  today: string[];
+  tomorrow: string[];
 }
 
 export interface TvNowResponse {
@@ -384,6 +422,9 @@ export interface TvNowResponse {
   currentBlock: TvNowBlockDTO | null;
   nextBlock: TvNextBlockDTO | null;
   upcomingBlocks: TvNextBlockDTO[];
+  allBlocks: TvTimelineBlockDTO[];
+  todayMedia: TvMediaItemDTO[];
+  birthdays: TvBirthdaysDTO;
   elapsedSec: number;
   remainingSec: number;
   totalSec: number;
