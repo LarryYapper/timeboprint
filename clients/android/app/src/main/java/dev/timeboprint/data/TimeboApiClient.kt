@@ -1,11 +1,20 @@
 package dev.timeboprint.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.nio.charset.StandardCharsets
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
@@ -21,6 +30,64 @@ object TimeboApiClient {
         .readTimeout(6, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
         .build()
+
+    private val sseClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    /**
+     * Subscribes to `/api/tv/events` Server-Sent Events so edits on PC or Phone push
+     * instant `schedule-changed` and `app-update` notifications to Android TV.
+     */
+    fun streamTvEvents(baseUrl: String): Flow<String> = flow {
+        val cleanBase = ServerConnectionResolver.normalizeUrl(baseUrl)
+        if (cleanBase.isEmpty()) return@flow
+
+        var backoffMs = 2_000L
+        while (currentCoroutineContext().isActive) {
+            try {
+                val req = Request.Builder()
+                    .url("$cleanBase/api/tv/events")
+                    .header("Accept", "text/event-stream")
+                    .header("Cache-Control", "no-cache")
+                    .get()
+                    .build()
+
+                val call = sseClient.newCall(req)
+                call.execute().use { res ->
+                    if (!res.isSuccessful) {
+                        error("SSE HTTP ${res.code}")
+                    }
+                    backoffMs = 2_000L
+                    val bodyStream = res.body?.byteStream() ?: return@use
+                    BufferedReader(InputStreamReader(bodyStream, StandardCharsets.UTF_8)).use { reader ->
+                        var currentEvent = "message"
+                        while (currentCoroutineContext().isActive) {
+                            val line = reader.readLine() ?: break
+                            when {
+                                line.startsWith("event:") -> {
+                                    currentEvent = line.removePrefix("event:").trim()
+                                }
+                                line.isEmpty() -> {
+                                    if (currentEvent == "schedule-changed" || currentEvent == "app-update") {
+                                        emit(currentEvent)
+                                    }
+                                    currentEvent = "message"
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Reconnect silently with bounded backoff; periodic polling remains active as fallback
+            }
+            delay(backoffMs)
+            backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+        }
+    }.flowOn(Dispatchers.IO)
 
     fun resolveMediaUrl(baseUrl: String, coverUrl: String?): String? {
         val raw = coverUrl?.trim().orEmpty()
