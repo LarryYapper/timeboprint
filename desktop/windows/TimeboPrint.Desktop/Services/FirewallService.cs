@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -23,19 +24,22 @@ public sealed class FirewallService
     private static string TcpRuleName(int httpPort) => $"TimeboPrint Server (TCP {httpPort})";
     private static string UdpRuleName(int udpPort) => $"TimeboPrint LAN Discovery (UDP {udpPort})";
 
+    private static string EncodePowerShellCommand(string script) =>
+        Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+
     public async Task<FirewallStatusDto> CheckStatusAsync(int httpPort, int udpPort = DefaultDiscoveryPort)
     {
         var tcpName = TcpRuleName(httpPort);
         var udpName = UdpRuleName(udpPort);
 
         var script =
-            "$ErrorActionPreference='SilentlyContinue'; " +
-            $"$tcp = Get-NetFirewallRule -DisplayName '{tcpName}' | Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' }}; " +
-            $"$udp = Get-NetFirewallRule -DisplayName '{udpName}' | Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' }}; " +
-            "$tcpOk = [bool]$tcp; $udpOk = [bool]$udp; " +
-            "$tcpPub = [bool]($tcp | Where-Object { ($_.Profile -band 4) -ne 0 -or $_.Profile -eq 'Any' -or \"$($_.Profile)\" -match 'Public|Any' }); " +
-            "$udpPub = [bool]($udp | Where-Object { ($_.Profile -band 4) -ne 0 -or $_.Profile -eq 'Any' -or \"$($_.Profile)\" -match 'Public|Any' }); " +
-            "$pubNet = [bool](Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq 'Public' }); " +
+            "$ErrorActionPreference='SilentlyContinue'; $ProgressPreference='SilentlyContinue'; " +
+            $"$tcp = @(Get-NetFirewallRule -DisplayName '{tcpName}' | Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' }}); " +
+            $"$udp = @(Get-NetFirewallRule -DisplayName '{udpName}' | Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' }}); " +
+            "$tcpOk = $tcp.Count -gt 0; $udpOk = $udp.Count -gt 0; " +
+            "$tcpPub = @($tcp | Where-Object { $_.Profile.ToString() -match 'Public|Any' }).Count -gt 0; " +
+            "$udpPub = @($udp | Where-Object { $_.Profile.ToString() -match 'Public|Any' }).Count -gt 0; " +
+            "$pubNet = @(Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq 'Public' }).Count -gt 0; " +
             "@{ tcpAllowed=$tcpOk; udpAllowed=$udpOk; allowsPublic=($tcpPub -and $udpPub); hasPublicNetwork=$pubNet } | ConvertTo-Json -Compress";
 
         try
@@ -43,7 +47,7 @@ public sealed class FirewallService
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{script.Replace("\"", "\\\"")}\"",
+                Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {EncodePowerShellCommand(script)}",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -98,7 +102,7 @@ public sealed class FirewallService
         var udpName = UdpRuleName(udpPort);
 
         var script =
-            "$ErrorActionPreference='Stop'; " +
+            "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; " +
             $"Get-NetFirewallRule -DisplayName '{tcpName}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue; " +
             $"Get-NetFirewallRule -DisplayName '{udpName}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue; " +
             $"New-NetFirewallRule -DisplayName '{tcpName}' -Direction Inbound -Protocol TCP -LocalPort {httpPort} -Action Allow -Profile Any | Out-Null; " +
@@ -109,7 +113,7 @@ public sealed class FirewallService
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{script.Replace("\"", "\\\"")}\"",
+                Arguments = $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {EncodePowerShellCommand(script)}",
                 UseShellExecute = true,
                 Verb = "runas",
                 WindowStyle = ProcessWindowStyle.Hidden,
