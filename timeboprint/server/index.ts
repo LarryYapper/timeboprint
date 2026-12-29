@@ -4,8 +4,17 @@ import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { todayISOInZone } from '../shared/date.ts';
+import { todayISOInZone, zonedParts } from '../shared/date.ts';
+import { buildTvNowState, parseTvNowSecOfDay } from '../shared/tvDisplay.ts';
 import type { BootstrapResponse, DayDoc, Settings } from '../shared/types.ts';
+import {
+  buildNetworkInfo,
+  DISCOVERY_PORT,
+  isLanBindHost,
+  resolveListenHost,
+  startDiscoveryResponder,
+  type DiscoveryResponder,
+} from './discovery.ts';
 import { buildGoogleAuthUrl, exchangeCodeForTokens, GoogleAuthError } from './googleAuth.ts';
 import {
   BookError,
@@ -62,8 +71,22 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
-function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+const CORS_GET_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  payload: unknown,
+  extraHeaders?: Record<string, string>,
+): void {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    ...extraHeaders,
+  });
   res.end(JSON.stringify(payload));
 }
 
@@ -117,7 +140,13 @@ async function serveStatic(res: http.ServerResponse, distDir: string, urlPath: s
   }
 }
 
-export function createAppServer(opts?: { dataDir?: string; distDir?: string }): http.Server {
+export function createAppServer(opts?: {
+  dataDir?: string;
+  distDir?: string;
+  host?: string;
+  port?: number;
+  discoveryPort?: number;
+}): http.Server {
   const dataDir = opts?.dataDir ?? process.env.TIMEBOPRINT_DATA_DIR ?? path.join(APP_ROOT, 'data');
   const distDir = opts?.distDir ?? path.join(APP_ROOT, 'dist');
   const store: FileStore = createFileStore(dataDir);
@@ -131,8 +160,79 @@ export function createAppServer(opts?: { dataDir?: string; distDir?: string }): 
     const redirectUri = `${baseOrigin}/api/auth/google/callback`;
 
     try {
+      if (
+        method === 'OPTIONS'
+        && (pathname === '/api/health' || pathname === '/api/tv/now' || pathname === '/api/network/info')
+      ) {
+        res.writeHead(204, CORS_GET_HEADERS);
+        res.end();
+        return;
+      }
+
       if (pathname === '/api/health' && method === 'GET') {
-        sendJson(res, 200, { ok: true });
+        const version = await readAppVersion(APP_ROOT);
+        sendJson(
+          res,
+          200,
+          { ok: true, app: 'timeboprint', version },
+          { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' },
+        );
+        return;
+      }
+
+      if (pathname === '/api/network/info' && method === 'GET') {
+        const addr = server.address();
+        const boundPort =
+          (addr && typeof addr === 'object' ? addr.port : undefined)
+          ?? opts?.port
+          ?? (Number(process.env.PORT) || 5173);
+        const boundHost =
+          (addr && typeof addr === 'object' ? addr.address : undefined)
+          ?? opts?.host
+          ?? resolveListenHost();
+        const info = buildNetworkInfo({
+          port: boundPort,
+          host: boundHost,
+          discoveryPort: opts?.discoveryPort ?? DISCOVERY_PORT,
+        });
+        sendJson(res, 200, info, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
+        return;
+      }
+
+      if (pathname === '/api/tv/now' && method === 'GET') {
+        const now = new Date();
+        const timeZone = url.searchParams.get('tz') || undefined;
+        const dateParam = url.searchParams.get('date');
+        const date = dateParam || todayISOInZone(timeZone, now);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          sendJson(
+            res,
+            400,
+            { error: `Invalid date "${date}". Expected YYYY-MM-DD.` },
+            { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' },
+          );
+          return;
+        }
+
+        const defaultSecOfDay = timeZone
+          ? (() => {
+              const p = zonedParts(now, timeZone);
+              return p.hour * 3600 + p.minute * 60 + p.second;
+            })()
+          : now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+
+        const nowSecOfDay = parseTvNowSecOfDay({
+          nowMin: url.searchParams.get('nowMin'),
+          nowSec: url.searchParams.get('nowSec'),
+          defaultSecOfDay,
+        });
+
+        const [doc, settings] = await Promise.all([
+          store.getOrCreateDay(date),
+          store.getSettings(),
+        ]);
+        const payload = buildTvNowState(doc, settings, nowSecOfDay, now.toISOString());
+        sendJson(res, 200, payload, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
         return;
       }
 
@@ -688,9 +788,43 @@ if (isMain) {
   const distDir = path.join(APP_ROOT, 'dist');
   const defaultPort = fs.existsSync(distDir) ? 5173 : 3001;
   const port = Number(process.env.PORT) || defaultPort;
-  const host = process.env.HOST || 'localhost';
-  const server = createAppServer({ distDir });
-  server.listen(port, host, () => {
-    console.log(`TimeboPrint companion server listening on http://${host}:${port}`);
+  const host = resolveListenHost(process.env);
+  const discoveryPort = Number(process.env.TIMEBOPRINT_DISCOVERY_PORT) || DISCOVERY_PORT;
+  const server = createAppServer({ distDir, host, port, discoveryPort });
+  let discovery: DiscoveryResponder | null = null;
+
+  server.on('close', () => {
+    if (discovery) {
+      void discovery.close();
+      discovery = null;
+    }
+  });
+
+  const shutdown = () => {
+    const activeDiscovery = discovery;
+    discovery = null;
+    if (activeDiscovery) {
+      void activeDiscovery.close();
+    }
+    server.close(() => {
+      process.exit(0);
+    });
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+
+  server.listen(port, host, async () => {
+    const addr = server.address();
+    const boundPort = addr && typeof addr === 'object' ? addr.port : port;
+    const boundHost = addr && typeof addr === 'object' ? addr.address : host;
+    console.log(`TimeboPrint companion server listening on http://${boundHost}:${boundPort}`);
+    if (isLanBindHost(boundHost)) {
+      const version = await readAppVersion(APP_ROOT);
+      discovery = startDiscoveryResponder({
+        httpPort: boundPort,
+        version,
+        discoveryPort,
+      });
+    }
   });
 }

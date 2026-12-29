@@ -332,3 +332,71 @@ export interface BootstrapResponse {
   secretsStatus: SecretsStatus;
   day: DayDoc;
 }
+
+export interface TvNowBlockDTO {
+  id: string;
+  label: string;
+  startMin: number;
+  endMin: number;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  color: string;
+  source: BlockSource;
+  sourceId?: string;
+  projectName?: string;
+  calendarName?: string;
+  coverUrl?: string;
+  priority?: 1 | 2 | 3 | 4;
+  elapsedSec: number;
+  remainingSec: number;
+  totalSec: number;
+  progress: number;
+}
+
+export interface TvNextBlockDTO {
+  id: string;
+  label: string;
+  startMin: number;
+  endMin: number;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  color: string;
+  source: BlockSource;
+  sourceId?: string;
+  projectName?: string;
+  calendarName?: string;
+  coverUrl?: string;
+  priority?: 1 | 2 | 3 | 4;
+  startsInSec: number;
+}
+
+export interface TvNowResponse {
+  date: string;
+  title: string;
+  quote: string;
+  language: AppLanguage;
+  serverTimeIso: string;
+  nowSecOfDay: number;
+  nowMin: number;
+  currentBlock: TvNowBlockDTO | null;
+  nextBlock: TvNextBlockDTO | null;
+  upcomingBlocks: TvNextBlockDTO[];
+  elapsedSec: number;
+  remainingSec: number;
+  totalSec: number;
+  progress: number;
+  startsInSec: number | null;
+}
+
+export interface NetworkInfoResponse {
+  port: number;
+  hostname: string;
+  lanAccessEnabled: boolean;
+  lanIps: string[];
+  lanUrls: string[];
+  tailscaleIp: string | null;
+  tailscaleUrl: string | null;
+  discoveryPort: number;
+}
