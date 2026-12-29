@@ -172,13 +172,15 @@ describe('store/usePlanner', () => {
     expect(usePlanner.getState().selectedId).toBeNull();
   });
 
-  it('completes a Todoist task optimistically and rolls back on API failure', async () => {
+  it('completes a Todoist task optimistically while keeping it marked completed on the sheet, and rolls back on API failure', async () => {
     const closeSpy = vi.spyOn(api, 'closeTodoistTask').mockResolvedValue({ ok: true });
     usePlanner.getState().scheduleTaskOnGrid('t1', 9 * 60);
 
     await usePlanner.getState().completeTodoistTask('t1');
     expect(closeSpy).toHaveBeenCalledWith('t1');
-    expect(usePlanner.getState().doc!.blocks).toHaveLength(0);
+    expect(usePlanner.getState().doc!.blocks).toHaveLength(1);
+    expect(usePlanner.getState().doc!.blocks[0].sourceId).toBe('t1');
+    expect(usePlanner.getState().doc!.blocks[0].completed).toBe(true);
     expect(usePlanner.getState().todoistTasks).toHaveLength(0);
 
     // Re-seed and test rollback on failure
@@ -191,6 +193,8 @@ describe('store/usePlanner', () => {
     await usePlanner.getState().completeTodoistTask('t2');
     expect(usePlanner.getState().bannerError).toBe('Todoist offline');
     expect(usePlanner.getState().todoistTasks.map((t) => t.id)).toEqual(['t2']);
-    expect(usePlanner.getState().doc!.blocks.some((b) => b.sourceId === 't2')).toBe(true);
+    const t2Block = usePlanner.getState().doc!.blocks.find((b) => b.sourceId === 't2');
+    expect(t2Block).toBeDefined();
+    expect(t2Block?.completed).toBeFalsy();
   });
 });
