@@ -28,6 +28,18 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+interface FirewallStatusPayload {
+  allowed: boolean;
+  tcpAllowed: boolean;
+  udpAllowed: boolean;
+  allowsPublic: boolean;
+  hasPublicNetwork: boolean;
+  httpPort: number;
+  udpPort: number;
+  error?: string | null;
+  cancelled?: boolean;
+}
+
 export function CompanionPairingCard({
   networkInfo,
   loading,
@@ -40,6 +52,26 @@ export function CompanionPairingCard({
   const { t } = useT();
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [qrSource, setQrSource] = useState<'lan' | 'tailscale'>('lan');
+  const hasDesktopFirewall =
+    typeof window !== 'undefined' &&
+    Boolean(window.timeboDesktop?.checkFirewall && window.timeboDesktop?.allowFirewall);
+  const [firewallStatus, setFirewallStatus] = useState<FirewallStatusPayload | null>(null);
+  const [firewallBusy, setFirewallBusy] = useState(false);
+
+  useEffect(() => {
+    if (!hasDesktopFirewall) return;
+    const webview = window.chrome?.webview;
+    if (!webview) return;
+    const onMessage = (e: { data: unknown }) => {
+      const msg = e.data as { type?: string; payload?: FirewallStatusPayload } | null;
+      if (!msg || msg.type !== 'firewall-status' || !msg.payload) return;
+      setFirewallStatus(msg.payload);
+      setFirewallBusy(false);
+    };
+    webview.addEventListener('message', onMessage);
+    window.timeboDesktop?.checkFirewall?.();
+    return () => webview.removeEventListener('message', onMessage);
+  }, [hasDesktopFirewall]);
 
   useEffect(() => {
     if (!copiedUrl) return;
@@ -177,6 +209,59 @@ export function CompanionPairingCard({
                     {copiedUrl === tailscaleUrl ? <><CheckIcon /> {t.companionCopiedBtn}</> : t.companionCopyBtn}
                   </button>
                 </div>
+              </div>
+            )}
+
+            {hasDesktopFirewall && (
+              <div
+                className={firewallStatus?.allowed ? 'pairing-tv-note' : 'pairing-warn'}
+                style={{
+                  marginBottom: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
+                role="status"
+              >
+                <div style={{ flex: '1 1 180px' }}>
+                  {firewallStatus === null ? (
+                    <span>{t.companionFirewallChecking}</span>
+                  ) : firewallStatus.allowed ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#15803d', fontWeight: 500 }}>
+                      <CheckIcon />
+                      {t.companionFirewallAllowed(firewallStatus.httpPort, firewallStatus.udpPort)}
+                    </span>
+                  ) : (
+                    <>
+                      <div>{t.companionFirewallBlocked(firewallStatus.hasPublicNetwork)}</div>
+                      {firewallStatus.cancelled && (
+                        <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>
+                          {t.companionFirewallCancelled}
+                        </div>
+                      )}
+                      {firewallStatus.error && (
+                        <div style={{ fontSize: 11, color: '#b91c1c', marginTop: 2 }}>
+                          {firewallStatus.error}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+                {firewallStatus !== null && !firewallStatus.allowed && (
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--sm"
+                    disabled={firewallBusy}
+                    onClick={() => {
+                      setFirewallBusy(true);
+                      window.timeboDesktop?.allowFirewall?.();
+                    }}
+                  >
+                    {firewallBusy ? t.companionFirewallApplying : t.companionFirewallAllowBtn}
+                  </button>
+                )}
               </div>
             )}
 

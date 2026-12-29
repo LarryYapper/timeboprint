@@ -6,6 +6,8 @@ interface DesktopBridge {
   platform: string;
   version: string;
   installUpdate: (payload: { downloadUrl: string; fileName: string; version: string }) => void;
+  checkFirewall?: () => void;
+  allowFirewall?: () => void;
 }
 
 declare global {
