@@ -102,7 +102,7 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
   const isCalendar = block.source === 'calendar';
   const isTodoist = block.source === 'todoist';
   const isManual = block.source === 'manual';
-  const ink = isCalendar ? '#111111' : readableInk(color);
+  const ink = isCalendar ? 'var(--ink)' : readableInk(color);
   const hourCount = Math.max(1, endHour - startHour + 1);
 
   function liveRowHeight(rect: DOMRect): number {
@@ -112,11 +112,36 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
   function startDrag(edge: Edge, e: React.PointerEvent) {
     if ((e.target as HTMLElement).closest('a')) return;
     e.stopPropagation();
-    e.preventDefault();
 
     const startX = e.clientX;
     const startY = e.clientY;
     let didDrag = false;
+
+    // On touch devices, preserve smooth vertical scrolling (pan-y) and select blocks on clean tap.
+    if (e.pointerType === 'touch') {
+      if (edge !== 'move') return;
+      let moved = false;
+      function onMoveTouch(ev: PointerEvent) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) moved = true;
+      }
+      function cleanupTouch() {
+        window.removeEventListener('pointermove', onMoveTouch);
+        window.removeEventListener('pointerup', onUpTouch);
+        window.removeEventListener('pointercancel', cleanupTouch);
+      }
+      function onUpTouch(ev: PointerEvent) {
+        cleanupTouch();
+        if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) <= 10) {
+          select(selected ? null : block.id);
+        }
+      }
+      window.addEventListener('pointermove', onMoveTouch);
+      window.addEventListener('pointerup', onUpTouch);
+      window.addEventListener('pointercancel', cleanupTouch);
+      return;
+    }
+
+    e.preventDefault();
 
     if (isCalendar) {
       function onUpCal(ev: PointerEvent) {
@@ -237,10 +262,10 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
               height: heightExpr,
               left: leftExpr,
               width: widthExpr,
-              background: '#f4f4f5',
-              borderTop: mergeTop ? 'none' : '1px solid #d4d4d8',
-              borderRight: mergeRight ? 'none' : '1px solid #d4d4d8',
-              borderBottom: mergeBottom ? 'none' : '1px solid #d4d4d8',
+              background: 'var(--cal-bg)',
+              borderTop: mergeTop ? 'none' : '1px solid var(--cal-border)',
+              borderRight: mergeRight ? 'none' : '1px solid var(--cal-border)',
+              borderBottom: mergeBottom ? 'none' : '1px solid var(--cal-border)',
               borderLeft: mergeLeft ? 'none' : `4px solid ${color}`,
               overflow: 'hidden',
               boxSizing: 'border-box',

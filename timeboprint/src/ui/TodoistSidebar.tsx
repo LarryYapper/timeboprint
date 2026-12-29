@@ -93,6 +93,7 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
   const totalPending = overdue.length + primary.length + carryOver.length;
 
   function onCardPointerDown(task: NormalizedTodoistTask, e: React.PointerEvent) {
+    if (e.pointerType === 'touch') return;
     if ((e.target as HTMLElement).closest('button, a')) return;
     e.preventDefault();
     const durMin = task.durationMin ?? 15;
@@ -184,10 +185,10 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
         >
-          <div className="task-card__actions-row">
+          <div className="task-card__actions-row task-card__actions-row--primary">
             <button
               type="button"
-              className="task-card__btn"
+              className="task-card__btn task-card__btn--primary"
               aria-label={t.scheduleAria(task.content)}
               title={t.scheduleOnGridTitle}
               onClick={() => scheduleTask(task.id)}
@@ -196,7 +197,7 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
             </button>
             <button
               type="button"
-              className="task-card__btn"
+              className="task-card__btn task-card__btn--resched"
               aria-label={t.rescheduleAria(task.content)}
               title={t.rescheduleDueTitle}
               onClick={(e) => {
@@ -208,6 +209,8 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
             >
               <TomorrowIcon />
             </button>
+          </div>
+          <div className="task-card__actions-row task-card__actions-row--secondary">
             <button
               type="button"
               className="task-card__btn"
@@ -217,8 +220,6 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
             >
               <PaperclipIcon />
             </button>
-          </div>
-          <div className="task-card__actions-row">
             <button
               type="button"
               className="task-card__btn"

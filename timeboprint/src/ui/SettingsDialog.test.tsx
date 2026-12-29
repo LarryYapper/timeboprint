@@ -21,6 +21,14 @@ beforeEach(() => {
     googleRedirectUri: 'http://localhost:5173/api/auth/google/callback',
   });
   vi.spyOn(api, 'syncTodoist').mockResolvedValue({ tasks: [], projects: [], detectedUserId: 'u1', warnings: [] });
+  vi.spyOn(api, 'getNetworkInfo').mockResolvedValue({
+    port: 5173,
+    hostname: 'test-host',
+    lanAccessEnabled: true,
+    lanUrls: ['http://192.168.1.50:5173'],
+    tailscaleUrl: null,
+    discoveryPort: 5174,
+  });
 
   usePlanner.setState({
     doc: {
@@ -61,14 +69,16 @@ describe('SettingsDialog', () => {
 
   it('closes when backdrop is clicked or Escape is pressed', () => {
     let closed = false;
-    const { container } = render(<SettingsDialog onClose={() => { closed = true; }} />);
-    fireEvent.mouseDown(container.querySelector('.dialog')!);
+    const first = render(<SettingsDialog onClose={() => { closed = true; }} />);
+    fireEvent.mouseDown(first.container.querySelector('.dialog')!);
     expect(closed).toBe(true);
+    first.unmount();
 
     closed = false;
-    render(<SettingsDialog onClose={() => { closed = true; }} />);
+    const second = render(<SettingsDialog onClose={() => { closed = true; }} />);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(closed).toBe(true);
+    second.unmount();
   });
 
   it('saves Todoist token explicitly via Save token button', async () => {
@@ -117,5 +127,52 @@ describe('SettingsDialog', () => {
     const eveningInput = screen.getByLabelText(/Default insert times.*Evening/i);
     fireEvent.change(eveningInput, { target: { value: '20:30' } });
     expect(usePlanner.getState().settings.tvDefaultTimes?.evening).toBe(20 * 60 + 30);
+  });
+
+  it('fetches /api/network/info on open and displays LAN + Tailscale URLs, copy buttons, QR SVG, and Android TV note', async () => {
+    vi.spyOn(api, 'getNetworkInfo').mockResolvedValue({
+      port: 5173,
+      hostname: 'studio-pc',
+      lanAccessEnabled: true,
+      lanIps: ['192.168.1.42'],
+      lanUrls: ['http://192.168.1.42:5173'],
+      tailscaleIp: '100.88.12.34',
+      tailscaleUrl: 'http://100.88.12.34:5173',
+      discoveryPort: 5174,
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(<SettingsDialog onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Integrations' }));
+
+    expect(await screen.findByText('http://192.168.1.42:5173')).toBeInTheDocument();
+    expect(screen.getByText('http://100.88.12.34:5173')).toBeInTheDocument();
+    expect(screen.getByText('studio-pc')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'QR code for http://192.168.1.42:5173' })).toBeInTheDocument();
+    expect(screen.getByText(/UDP port 5174/i)).toBeInTheDocument();
+
+    // Switch QR code source to Tailscale
+    await userEvent.click(screen.getByRole('button', { name: 'Tailscale' }));
+    expect(screen.getByRole('img', { name: 'QR code for http://100.88.12.34:5173' })).toBeInTheDocument();
+
+    // Copy button copies LAN URL and displays Copied feedback
+    const copyBtns = screen.getAllByRole('button', { name: 'Copy' });
+    await userEvent.click(copyBtns[0]);
+    expect(writeText).toHaveBeenCalledWith('http://192.168.1.42:5173');
+    expect(await screen.findByRole('button', { name: /Copied/i })).toBeInTheDocument();
+  });
+
+  it('falls back gracefully to current origin when /api/network/info is unavailable', async () => {
+    vi.spyOn(api, 'getNetworkInfo').mockRejectedValue(new Error('Not found'));
+
+    render(<SettingsDialog onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Integrations' }));
+
+    expect(await screen.findByText(/Server network info is unavailable/i)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /QR code for http/i })).toBeInTheDocument();
   });
 });

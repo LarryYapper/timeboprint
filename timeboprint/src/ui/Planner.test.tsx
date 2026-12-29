@@ -80,6 +80,8 @@ describe('Planner', () => {
     expect(slider.getAttribute('aria-label')).toBe('Current time 09:30');
     expect(slider.style.left).toBe('50%');
     expect(slider.style.top).toContain('3');
+    const nowHourCell = container.querySelector('.grid__hour--now');
+    expect(nowHourCell?.textContent).toBe('09');
   });
 
   it('hides the current-time slider when viewing another date', () => {

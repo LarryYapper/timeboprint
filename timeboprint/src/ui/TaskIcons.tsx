@@ -261,3 +261,41 @@ export function SunriseIcon() {
     </ToolbarSvg>
   );
 }
+
+export function PlusIcon({ size = 15 }: { size?: number }) {
+  return (
+    <ToolbarSvg size={size}>
+      <path d="M8 3.2v9.6M3.2 8h9.6" />
+    </ToolbarSvg>
+  );
+}
+
+export function GridDayIcon() {
+  return (
+    <ToolbarSvg size={18}>
+      <rect x="2.2" y="2.5" width="11.6" height="11" rx="1.6" />
+      <path d="M5.6 2.5v11M2.2 6.2h11.6M2.2 9.8h11.6" />
+    </ToolbarSvg>
+  );
+}
+
+export function TasksListIcon() {
+  return (
+    <ToolbarSvg size={18}>
+      <circle cx="3.8" cy="4.8" r="1.2" />
+      <circle cx="3.8" cy="8.2" r="1.2" />
+      <circle cx="3.8" cy="11.6" r="1.2" />
+      <path d="M7 4.8h6.5M7 8.2h6.5M7 11.6h4.8" />
+    </ToolbarSvg>
+  );
+}
+
+export function MediaSummaryIcon() {
+  return (
+    <ToolbarSvg size={18}>
+      <rect x="2.2" y="3" width="5.2" height="10" rx="1.1" />
+      <rect x="9" y="3" width="4.8" height="4.4" rx="1.1" />
+      <rect x="9" y="8.6" width="4.8" height="4.4" rx="1.1" />
+    </ToolbarSvg>
+  );
+}
