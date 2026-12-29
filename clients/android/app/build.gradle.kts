@@ -20,7 +20,7 @@ val resolvedVersionName = System.getenv("TIMEBOPRINT_VERSION_NAME")
     ?.trim()
     ?.removePrefix("v")
     ?.takeIf { it.isNotEmpty() }
-    ?: "2.0.0"
+    ?: "2.0.1"
 
 val resolvedVersionCode = System.getenv("TIMEBOPRINT_VERSION_CODE")
     ?.trim()
@@ -47,6 +47,9 @@ android {
 
     signingConfigs {
         create("release") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
             if (hasReleaseKeystore) {
                 storeFile = releaseKeystoreFile
                 storePassword = System.getenv("TIMEBOPRINT_KEYSTORE_PASSWORD")
