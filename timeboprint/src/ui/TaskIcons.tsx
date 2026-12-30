@@ -299,3 +299,13 @@ export function MediaSummaryIcon() {
     </ToolbarSvg>
   );
 }
+
+export function DisplayModeIcon() {
+  return (
+    <ToolbarSvg>
+      <rect x="1.8" y="2.8" width="12.4" height="8.6" rx="1.6" />
+      <path d="M5.5 13.6h5M8 11.4v2.2" />
+      <path d="M4.5 7.1h4.6" strokeWidth="1.8" />
+    </ToolbarSvg>
+  );
+}

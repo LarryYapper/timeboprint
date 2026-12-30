@@ -558,6 +558,11 @@ const cs = {
   companionFirewallAllowBtn: 'Povolit ve Windows Firewallu',
   companionFirewallApplying: 'Čekám na potvrzení (UAC)…',
   companionFirewallCancelled: 'Potvrzení správce (UAC) bylo zrušeno.',
+
+  // Visual TV / Focus Display Mode (Desktop & Mobile)
+  tvDisplayModeBtn: 'TV režim zobrazení',
+  tvDisplayModeTitle: 'TimeboPrint — TV režim zobrazení',
+  tvDisplayModeExit: 'Zavřít TV režim',
 };
 
 const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
@@ -1066,6 +1071,11 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   companionFirewallAllowBtn: 'Allow in Windows Firewall',
   companionFirewallApplying: 'Waiting for confirmation (UAC)…',
   companionFirewallCancelled: 'Administrator prompt (UAC) was cancelled.',
+
+  // Visual TV / Focus Display Mode (Desktop & Mobile)
+  tvDisplayModeBtn: 'TV display mode',
+  tvDisplayModeTitle: 'TimeboPrint — TV Display Mode',
+  tvDisplayModeExit: 'Exit TV display mode',
 };
 
 export type Messages = typeof cs;
