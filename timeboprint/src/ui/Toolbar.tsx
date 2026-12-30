@@ -8,6 +8,7 @@ import { WakeUpPopover } from './WakeUpPopover';
 import {
   BookIcon,
   CalendarSyncIcon,
+  DisplayModeIcon,
   FilmIcon,
   PlusIcon,
   PrinterIcon,
@@ -22,11 +23,13 @@ export function Toolbar({
   onOpenBooks,
   onOpenTvShows,
   onOpenMovies,
+  onOpenTvDisplayMode,
 }: {
   onOpenSettings?: () => void;
   onOpenBooks?: () => void;
   onOpenTvShows?: () => void;
   onOpenMovies?: () => void;
+  onOpenTvDisplayMode?: () => void;
 }) {
   const { t } = useT();
   const doc = usePlanner((s) => s.doc);
@@ -254,6 +257,17 @@ export function Toolbar({
             <PrinterIcon />
             <span className="toolbar-print__label">{t.printBtn}</span>
           </button>
+          {onOpenTvDisplayMode && (
+            <button
+              type="button"
+              className="btn toolbar-icon-btn"
+              aria-label={t.tvDisplayModeBtn}
+              title={t.tvDisplayModeBtn}
+              onClick={onOpenTvDisplayMode}
+            >
+              <DisplayModeIcon />
+            </button>
+          )}
           {onOpenSettings && (
             <button
               type="button"

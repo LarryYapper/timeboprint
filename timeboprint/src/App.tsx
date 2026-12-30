@@ -8,6 +8,7 @@ import { BooksDialog } from './ui/BooksDialog';
 import { CreateBlockDialog } from './ui/CreateBlockDialog';
 import { MoviesDialog } from './ui/MoviesDialog';
 import { SetupWizardDialog } from './ui/SetupWizardDialog';
+import { TvDisplayMode } from './ui/TvDisplayMode';
 import { TvShowsDialog } from './ui/TvShowsDialog';
 import { UndoToast } from './ui/UndoToast';
 import { UpdateBanner } from './ui/UpdateBanner';
@@ -30,6 +31,7 @@ export default function App() {
   const [booksDialogOpen, setBooksDialogOpen] = useState(false);
   const [tvDialogOpen, setTvDialogOpen] = useState(false);
   const [moviesDialogOpen, setMoviesDialogOpen] = useState(false);
+  const [tvDisplayModeOpen, setTvDisplayModeOpen] = useState(false);
 
   // Apply light / dark / system browser theme (printing always forces white paper in CSS)
   useEffect(() => {
@@ -162,6 +164,7 @@ export default function App() {
             onOpenBooks={() => setBooksDialogOpen(true)}
             onOpenTvShows={() => setTvDialogOpen(true)}
             onOpenMovies={() => setMoviesDialogOpen(true)}
+            onOpenTvDisplayMode={() => setTvDisplayModeOpen(true)}
           />
           <UpdateBanner />
           <Planner
@@ -190,6 +193,7 @@ export default function App() {
           {booksDialogOpen && <BooksDialog onClose={() => setBooksDialogOpen(false)} />}
           {tvDialogOpen && <TvShowsDialog onClose={() => setTvDialogOpen(false)} />}
           {moviesDialogOpen && <MoviesDialog onClose={() => setMoviesDialogOpen(false)} />}
+          {tvDisplayModeOpen && <TvDisplayMode onClose={() => setTvDisplayModeOpen(false)} />}
           <UndoToast />
         </>
       )}
