@@ -8,10 +8,14 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
@@ -175,6 +179,52 @@ object TimeboApiClient {
                 .build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) error("TV state request failed (HTTP ${res.code})")
+                val body = res.body?.string().orEmpty()
+                json.decodeFromString(TvNowResponse.serializer(), body)
+            }
+        }
+    }
+
+    @Serializable
+    private data class TvActionRequest(
+        @SerialName("action") val action: String,
+        @SerialName("date") val date: String,
+        @SerialName("blockId") val blockId: String,
+        @SerialName("nowMin") val nowMin: Int,
+        @SerialName("nowSec") val nowSec: Int,
+        @SerialName("delayMin") val delayMin: Int = 15,
+    )
+
+    suspend fun postTvAction(
+        baseUrl: String,
+        action: String,
+        date: String,
+        blockId: String,
+        delayMin: Int = 15,
+    ): Result<TvNowResponse> = withContext(Dispatchers.IO) {
+        val cleanBase = ServerConnectionResolver.normalizeUrl(baseUrl)
+        if (cleanBase.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Empty server URL"))
+        }
+        val localNow = LocalTime.now()
+        val payload = TvActionRequest(
+            action = action,
+            date = date,
+            blockId = blockId,
+            nowMin = localNow.hour * 60 + localNow.minute,
+            nowSec = localNow.second,
+            delayMin = delayMin,
+        )
+        runCatching {
+            val bodyJson = json.encodeToString(TvActionRequest.serializer(), payload)
+            val mediaType = "application/json; charset=utf-8".toMediaType()
+            val req = Request.Builder()
+                .url("$cleanBase/api/tv/action")
+                .header("Accept", "application/json")
+                .post(bodyJson.toRequestBody(mediaType))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("TV action failed (HTTP ${res.code})")
                 val body = res.body?.string().orEmpty()
                 json.decodeFromString(TvNowResponse.serializer(), body)
             }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../shared/defaults.ts';
 import type { Block, DayDoc } from '../../shared/types.ts';
-import { buildTvNowState, parseTvNowSecOfDay } from './tvDisplay.ts';
+import { applyTvActionToDay, buildTvNowState, parseTvNowSecOfDay } from './tvDisplay.ts';
 
 const ISO = '2026-12-29T09:30:00.000Z';
 
@@ -311,6 +311,29 @@ describe('core/tvDisplay', () => {
       hasResolvedMedia: true,
     });
     expect(withResolvedEmpty.todayMedia).toEqual([]);
+  });
+
+  it('applies TV quick actions: start_early, delay, and complete_todoist', () => {
+    const doc = makeDoc([
+      { id: 'td1', label: 'Write report', startMin: 540, endMin: 600, color: '#d23830', source: 'todoist', sourceId: 'task-1' },
+      { id: 'm1', label: 'Review', startMin: 630, endMin: 675, color: '#1e8485', source: 'manual' },
+    ]);
+
+    // Delay Review by +15m (10:30-11:15 -> 10:45-11:30)
+    const delayed = applyTvActionToDay(doc, { action: 'delay', blockId: 'm1', nowMin: 570, delayMin: 15 });
+    expect(delayed.updatedBlock).toMatchObject({ id: 'm1', startMin: 645, endMin: 690 });
+    expect(delayed.todoistAction).toBeNull();
+
+    // Start Review early at 09:45 (585) -> moves m1 to 585-630 and trims overlapping td1 to end at 585
+    const startedEarly = applyTvActionToDay(doc, { action: 'start_early', blockId: 'm1', nowMin: 585 });
+    expect(startedEarly.updatedBlock).toMatchObject({ id: 'm1', startMin: 585, endMin: 630 });
+    expect(startedEarly.doc.blocks.find((b) => b.id === 'td1')?.endMin).toBe(585);
+
+    // Complete Todoist task keeps block on sheet with completed=true and requests Todoist close
+    const completed = applyTvActionToDay(doc, { action: 'complete_todoist', blockId: 'td1', nowMin: 570 });
+    expect(completed.updatedBlock?.completed).toBe(true);
+    expect(completed.todoistAction).toBe('close');
+    expect(completed.doc.blocks.find((b) => b.id === 'td1')?.completed).toBe(true);
   });
 
   it('parses nowMin and nowSec query parameters cleanly', () => {
