@@ -549,12 +549,14 @@ fun TvPomodoroDisplayContent(
         label = "oledShiftY",
     )
 
-    val interpolated = remember(snapshot, fetchedAtMonotonicMs, nowMonotonicMs) {
+    val interpolated = remember(snapshot, fetchedAtMonotonicMs, nowMonotonicMs, isOffline, wallTime) {
         snapshot?.let {
+            val wallOverride = if (isOffline || fetchedAtMonotonicMs == 0L) wallTime.toSecondOfDay() else null
             TvCountdownInterpolator.interpolate(
                 snapshot = it,
                 fetchedAtMonotonicMs = fetchedAtMonotonicMs,
                 nowMonotonicMs = nowMonotonicMs,
+                wallSecOfDayOverride = wallOverride,
             )
         }
     }
@@ -1339,12 +1341,7 @@ private fun TvFreeTimeHero(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = when {
-                hasCountdownToNext && isCzech -> "VOLNÝ ČAS · DALŠÍ BLOK ZA"
-                hasCountdownToNext -> "FREE TIME · NEXT BLOCK IN"
-                isCzech -> "VOLNÝ ČAS"
-                else -> "FREE TIME"
-            },
+            text = if (isCzech) "VOLNÝ ČAS" else "FREE TIME",
             color = TimeboColors.Secondary,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
@@ -1403,7 +1400,9 @@ private fun TvFreeTimeHero(
             }
         }
 
-        if (nextBlock != null) {
+        // In Minimal mode (where the bottom dock is hidden), keep a quiet next-block line;
+        // in Standard mode, the bottom-left DALŠÍ card already displays it without duplication.
+        if (nextBlock != null && isMinimal) {
             val nextColor = parseBlockColor(nextBlock.color, TimeboColors.Ochre)
             val prefix = if (isCzech) "Další" else "Up next"
 
@@ -1425,7 +1424,7 @@ private fun TvFreeTimeHero(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        } else {
+        } else if (nextBlock == null) {
             Text(
                 text = if (isCzech) "Dnešní plán hotov" else "All done for today",
                 color = TimeboColors.Secondary,
@@ -1572,77 +1571,6 @@ private fun TvBottomHorizonDock(
     quote: String,
     isCzech: Boolean,
 ) {
-    // In Free Time, the center hero already shows the next block & countdown — avoid duplicating it here.
-    if (isFreeTime) {
-        val upcoming = upcomingAfterNext.take(4)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (upcoming.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(TimeboColors.Card.copy(alpha = 0.72f))
-                        .border(1.dp, TimeboColors.Border, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 22.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
-                ) {
-                    Text(
-                        text = if (isCzech) "POZDĚJI" else "LATER",
-                        color = TimeboColors.Muted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
-                    )
-                    upcoming.forEach { item ->
-                        val dotColor = parseBlockColor(item.color, TimeboColors.Secondary)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Text(
-                                text = item.startTime,
-                                color = TimeboColors.Secondary,
-                                style = TextStyle(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(dotColor, CircleShape),
-                            )
-                            Text(
-                                text = item.label,
-                                color = TimeboColors.Ivory.copy(alpha = 0.88f),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            } else if (quote.isNotBlank()) {
-                Text(
-                    text = "“$quote”",
-                    color = TimeboColors.Muted,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        return
-    }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1662,9 +1590,14 @@ private fun TvBottomHorizonDock(
             if (nextBlock != null) {
                 val stripeColor = parseBlockColor(nextBlock.color, TimeboColors.Ochre)
                 val nextEyebrow = if (isCzech) "DALŠÍ · ${nextBlock.startTime}" else "UP NEXT · ${nextBlock.startTime}"
-                val startsLabel = nextStartsInSec?.let {
-                    TvCountdownInterpolator.formatStartsIn(it, isCzech)
-                }.orEmpty()
+                // In Free Time, the center hero already counts down to nextBlock — omit duplicate "za X min" here
+                val startsLabel = if (isFreeTime) {
+                    ""
+                } else {
+                    nextStartsInSec?.let {
+                        TvCountdownInterpolator.formatStartsIn(it, isCzech)
+                    }.orEmpty()
+                }
                 val durationLabel = TvCountdownInterpolator.formatDurationMin(nextBlock.durationMin)
 
                 Row(modifier = Modifier.fillMaxSize()) {

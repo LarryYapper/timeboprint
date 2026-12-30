@@ -99,6 +99,12 @@ class TimeboDreamService :
                         tvViewMode = cfg.tvViewMode
                         isScreenBright = !cfg.dimMode.isDimmedAt(LocalTime.now().hour)
 
+                        if (snapshot == null) {
+                            sessionStore.loadCachedTvSnapshotForToday()?.let { cached ->
+                                snapshot = cached
+                            }
+                        }
+
                         if (!cfg.hasConfiguredServer) {
                             isOffline = true
                             return@LaunchedEffect
@@ -126,10 +132,12 @@ class TimeboDreamService :
                                 val res = TimeboApiClient.fetchTvNow(urlToUse)
                                 if (res.isSuccess) {
                                     val nowMs = SystemClock.elapsedRealtime()
-                                    snapshot = res.getOrThrow()
+                                    val fresh = res.getOrThrow()
+                                    snapshot = fresh
                                     fetchedAtMs = nowMs
                                     lastSyncMs = nowMs
                                     isOffline = false
+                                    sessionStore.saveCachedTvSnapshot(fresh)
                                 } else {
                                     isOffline = true
                                     // Attempt Local <-> Remote failover

@@ -5,9 +5,13 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
 
 private val Context.timeboDataStore by preferencesDataStore(name = "timeboprint_prefs")
 
@@ -211,4 +215,26 @@ class SessionStore(private val context: Context) {
     suspend fun setTvViewMode(mode: TvViewMode) {
         context.timeboDataStore.edit { it[Keys.TV_VIEW_MODE] = mode.name }
     }
+
+    private val tvCacheFile: File
+        get() = File(context.filesDir, "tv_snapshot_cache.json")
+
+    suspend fun saveCachedTvSnapshot(snapshot: TvNowResponse) = withContext(Dispatchers.IO) {
+        runCatching {
+            val encoded = TimeboApiClient.encodeTvSnapshot(snapshot)
+            val tmp = File(context.filesDir, "tv_snapshot_cache.json.tmp")
+            tmp.writeText(encoded, Charsets.UTF_8)
+            tmp.renameTo(tvCacheFile)
+        }
+    }
+
+    suspend fun loadCachedTvSnapshotForToday(todayIso: String = LocalDate.now().toString()): TvNowResponse? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = tvCacheFile
+                if (!file.isFile) return@runCatching null
+                val parsed = TimeboApiClient.decodeTvSnapshot(file.readText(Charsets.UTF_8))
+                if (parsed != null && parsed.date == todayIso) parsed else null
+            }.getOrNull()
+        }
 }
