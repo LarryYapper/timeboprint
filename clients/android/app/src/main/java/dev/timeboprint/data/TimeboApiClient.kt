@@ -25,6 +25,12 @@ object TimeboApiClient {
         isLenient = true
     }
 
+    fun encodeTvSnapshot(snapshot: TvNowResponse): String =
+        json.encodeToString(TvNowResponse.serializer(), snapshot)
+
+    fun decodeTvSnapshot(raw: String): TvNowResponse? =
+        runCatching { json.decodeFromString(TvNowResponse.serializer(), raw) }.getOrNull()
+
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)

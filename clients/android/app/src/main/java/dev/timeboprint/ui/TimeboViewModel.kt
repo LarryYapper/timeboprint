@@ -63,7 +63,13 @@ class TimeboViewModel(application: Application) : AndroidViewModel(application) 
     private fun boot() {
         viewModelScope.launch {
             val saved = store.load()
-            _uiState.update { it.copy(config = saved) }
+            val cachedSnapshot = store.loadCachedTvSnapshotForToday()
+            _uiState.update {
+                it.copy(
+                    config = saved,
+                    tvSnapshot = cachedSnapshot ?: it.tvSnapshot,
+                )
+            }
 
             if (!saved.hasConfiguredServer) {
                 _uiState.update {
@@ -295,6 +301,7 @@ class TimeboViewModel(application: Application) : AndroidViewModel(application) 
                 val res = TimeboApiClient.fetchTvNow(currentUrl)
                 res.onSuccess { payload ->
                     val nowMs = SystemClock.elapsedRealtime()
+                    store.saveCachedTvSnapshot(payload)
                     _uiState.update {
                         it.copy(
                             tvSnapshot = payload,

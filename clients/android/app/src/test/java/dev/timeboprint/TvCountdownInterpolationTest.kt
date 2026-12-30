@@ -6,6 +6,7 @@ import dev.timeboprint.data.TvCountdownInterpolator
 import dev.timeboprint.data.TvNextBlock
 import dev.timeboprint.data.TvNowBlock
 import dev.timeboprint.data.TvNowResponse
+import dev.timeboprint.data.TvTimelineBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -175,5 +176,90 @@ class TvCountdownInterpolationTest {
         assertFalse(DimMode.AUTO.isDimmedAt(19))
         assertTrue(DimMode.ON.isDimmedAt(12))
         assertFalse(DimMode.OFF.isDimmedAt(22))
+    }
+
+    @Test
+    fun advancesOfflineThroughAllBlocksAndOvernightSleepUsingLocalClock() {
+        val allBlocks = listOf(
+            TvTimelineBlock(
+                id = "sleep-am",
+                label = "Spánek",
+                startMin = 360.0,
+                endMin = 420.0,
+                startTime = "06:00",
+                endTime = "07:00",
+                durationMin = 60.0,
+                source = "skeleton",
+            ),
+            TvTimelineBlock(
+                id = "morning",
+                label = "Ranní rutina",
+                startMin = 420.0,
+                endMin = 480.0,
+                startTime = "07:00",
+                endTime = "08:00",
+                durationMin = 60.0,
+                source = "skeleton",
+            ),
+            TvTimelineBlock(
+                id = "work",
+                label = "Deep Work",
+                startMin = 540.0,
+                endMin = 600.0,
+                startTime = "09:00",
+                endTime = "10:00",
+                durationMin = 60.0,
+                source = "todoist",
+            ),
+            TvTimelineBlock(
+                id = "sleep-pm",
+                label = "Spánek",
+                startMin = 1380.0,
+                endMin = 1440.0,
+                startTime = "23:00",
+                endTime = "24:00",
+                durationMin = 60.0,
+                source = "skeleton",
+            ),
+        )
+        val cachedSnapshot = TvNowResponse(
+            date = "2026-12-30",
+            language = "cs",
+            nowSecOfDay = 0,
+            allBlocks = allBlocks,
+        )
+
+        // 00:45 offline -> overnight Spánek 23:00-07:00, next block is 07:00 Ranní rutina
+        val atNight = TvCountdownInterpolator.interpolate(
+            snapshot = cachedSnapshot,
+            fetchedAtMonotonicMs = 0L,
+            nowMonotonicMs = 0L,
+            wallSecOfDayOverride = 45 * 60,
+        )
+        assertEquals("Spánek", atNight.currentBlock?.label)
+        assertEquals("23:00", atNight.currentBlock?.startTime)
+        assertEquals("07:00", atNight.currentBlock?.endTime)
+        assertEquals("morning", atNight.nextBlock?.id)
+
+        // 08:30 offline -> Free Time, next block is 09:00 Deep Work in 30m
+        val atGap = TvCountdownInterpolator.interpolate(
+            snapshot = cachedSnapshot,
+            fetchedAtMonotonicMs = 0L,
+            nowMonotonicMs = 0L,
+            wallSecOfDayOverride = 8 * 3600 + 30 * 60,
+        )
+        assertEquals(null, atGap.currentBlock)
+        assertEquals("work", atGap.nextBlock?.id)
+        assertEquals(30 * 60, atGap.nextStartsInSec)
+
+        // 09:15 offline -> automatically advanced into Deep Work (45m remaining)
+        val atWork = TvCountdownInterpolator.interpolate(
+            snapshot = cachedSnapshot,
+            fetchedAtMonotonicMs = 0L,
+            nowMonotonicMs = 0L,
+            wallSecOfDayOverride = 9 * 3600 + 15 * 60,
+        )
+        assertEquals("work", atWork.currentBlock?.id)
+        assertEquals(45 * 60, atWork.remainingSec)
     }
 }

@@ -144,26 +144,83 @@ data class InterpolatedTvState(
 )
 
 /**
- * Pure 1-second local countdown & progress interpolator between 15-second `/api/tv/now` polls.
+ * Pure 1-second local countdown & progress interpolator between `/api/tv/now` syncs.
+ * When offline (or between polls after a block boundary), automatically advances through
+ * `snapshot.allBlocks` using the local clock so the TV keeps running the full day seamlessly.
  */
 object TvCountdownInterpolator {
+    private const val SECONDS_PER_DAY = 86_400
+
+    private val SLEEP_REGEX = Regex("\\b(spanek|spat|usnout|sleep|bedtime)\\b", RegexOption.IGNORE_CASE)
+
+    private fun stripDiacritics(input: String): String =
+        java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+
+    private fun isSleepTimelineBlock(b: TvTimelineBlock): Boolean {
+        val norm = stripDiacritics(b.label)
+        return SLEEP_REGEX.containsMatchIn(norm)
+    }
+
+    private fun blockPriorityTier(source: String): Int = if (source == "skeleton") 1 else 0
+
+    private fun blockSourceRank(source: String): Int = when (source) {
+        "calendar" -> 0
+        "todoist" -> 1
+        "manual" -> 2
+        else -> 3
+    }
+
+    private fun formatHHMM(min: Double): String {
+        val clamped = min.roundToInt().coerceIn(0, 1440)
+        return "%02d:%02d".format(clamped / 60, clamped % 60)
+    }
+
     fun interpolate(
         snapshot: TvNowResponse,
         fetchedAtMonotonicMs: Long,
         nowMonotonicMs: Long,
+        wallSecOfDayOverride: Int? = null,
     ): InterpolatedTvState {
         val deltaSec = ((nowMonotonicMs - fetchedAtMonotonicMs) / 1000L).toInt().coerceAtLeast(0)
         val block = snapshot.currentBlock
         val next = snapshot.nextBlock ?: snapshot.upcomingBlocks.firstOrNull()
+
+        val baseNextStartsIn = snapshot.startsInSec ?: next?.startsInSec
+        val nextStartsInSec = baseNextStartsIn?.let { (it - deltaSec).coerceAtLeast(0) }
+
+        val finishedLocally = block != null && run {
+            val baseRemaining = if (block.totalSec > 0) block.remainingSec else snapshot.remainingSec
+            baseRemaining > 0 && (baseRemaining - deltaSec) <= 0
+        }
+        val nextStartingLocally = block == null && baseNextStartsIn != null && baseNextStartsIn > 0 && nextStartsInSec == 0
+
+        // When offline or after a local block transition (or booted from disk cache),
+        // advance cleanly through `snapshot.allBlocks` using the local wall clock!
+        val shouldAdvanceFromTimeline = snapshot.allBlocks.isNotEmpty() && (
+            finishedLocally ||
+                nextStartingLocally ||
+                wallSecOfDayOverride != null
+            )
+
+        if (shouldAdvanceFromTimeline) {
+            val effectiveSecOfDay = (
+                wallSecOfDayOverride
+                    ?: (snapshot.nowSecOfDay + deltaSec)
+                ).coerceIn(0, SECONDS_PER_DAY)
+
+            return computeFromAllBlocks(
+                snapshot = snapshot,
+                nowSec = effectiveSecOfDay,
+                shouldTriggerImmediateRefresh = finishedLocally || nextStartingLocally,
+            )
+        }
 
         val upcomingAfterNext = if (next != null) {
             snapshot.upcomingBlocks.filterNot { it.id == next.id && it.startMin == next.startMin }
         } else {
             snapshot.upcomingBlocks
         }
-
-        val baseNextStartsIn = snapshot.startsInSec ?: next?.startsInSec
-        val nextStartsInSec = baseNextStartsIn?.let { (it - deltaSec).coerceAtLeast(0) }
 
         if (block != null) {
             val baseTotal = maxOf(
@@ -178,7 +235,6 @@ object TvCountdownInterpolator {
             val remaining = (baseRemaining - deltaSec).coerceAtLeast(0)
             val elapsed = (baseElapsed + deltaSec).coerceIn(0, baseTotal)
             val progress = (elapsed.toFloat() / baseTotal.toFloat()).coerceIn(0f, 1f)
-            val finishedLocally = baseRemaining > 0 && remaining == 0
 
             return InterpolatedTvState(
                 snapshot = snapshot,
@@ -194,7 +250,6 @@ object TvCountdownInterpolator {
             )
         }
 
-        val nextStartingLocally = baseNextStartsIn != null && baseNextStartsIn > 0 && nextStartsInSec == 0
         return InterpolatedTvState(
             snapshot = snapshot,
             currentBlock = null,
@@ -208,6 +263,199 @@ object TvCountdownInterpolator {
             shouldTriggerImmediateRefresh = nextStartingLocally,
         )
     }
+
+    private fun computeFromAllBlocks(
+        snapshot: TvNowResponse,
+        nowSec: Int,
+        shouldTriggerImmediateRefresh: Boolean,
+    ): InterpolatedTvState {
+        val valid = snapshot.allBlocks.filter { it.endMin > it.startMin }
+        val sleepBlocks = valid.filter(::isSleepTimelineBlock)
+        val morningSleep = sleepBlocks
+            .filter { it.startMin <= 420.0 && it.endMin <= 600.0 }
+            .minByOrNull { it.startMin }
+        val nightSleep = sleepBlocks
+            .filter { it.endMin >= 1440.0 }
+            .maxByOrNull { it.endMin }
+        val hasOvernightSleep = morningSleep != null || nightSleep != null
+        val overnightEndMin = morningSleep?.endMin ?: 360.0
+        val overnightEndSec = (overnightEndMin * 60.0).roundToInt()
+
+        val activeCandidates = valid
+            .filter {
+                val s = (it.startMin * 60.0).roundToInt()
+                val e = (it.endMin * 60.0).roundToInt()
+                s <= nowSec && nowSec < e
+            }
+            .sortedWith(
+                compareBy<TvTimelineBlock>(
+                    { blockPriorityTier(it.source) },
+                    { it.endMin },
+                    { -it.startMin },
+                    { blockSourceRank(it.source) },
+                    { it.id },
+                ),
+            )
+
+        var currentBlock: TvNowBlock? = null
+        var inOvernightSleep = false
+
+        if (activeCandidates.isNotEmpty()) {
+            val active = activeCandidates.first()
+            val startSec = (active.startMin * 60.0).roundToInt()
+            val endSec = (active.endMin * 60.0).roundToInt()
+
+            if (hasOvernightSleep && morningSleep != null && active.id == morningSleep.id) {
+                inOvernightSleep = true
+                val preMidnightSec = nightSleep?.let { ((1440.0 - it.startMin) * 60.0).roundToInt().coerceAtLeast(0) } ?: 0
+                val totalSec = (preMidnightSec + overnightEndSec).coerceAtLeast(1)
+                val elapsedSec = (preMidnightSec + nowSec).coerceIn(0, totalSec)
+                val remainingSec = (overnightEndSec - nowSec).coerceIn(0, totalSec)
+                currentBlock = active.toNowBlock(
+                    startMin = nightSleep?.startMin ?: 0.0,
+                    endMin = overnightEndMin,
+                    startTime = nightSleep?.let { formatHHMM(it.startMin) } ?: "00:00",
+                    endTime = formatHHMM(overnightEndMin),
+                    durationMin = totalSec / 60.0,
+                    elapsedSec = elapsedSec,
+                    remainingSec = remainingSec,
+                    totalSec = totalSec,
+                )
+            } else if (hasOvernightSleep && nightSleep != null && active.id == nightSleep.id && overnightEndSec > 0) {
+                val preMidnightTotal = (SECONDS_PER_DAY - startSec).coerceAtLeast(0)
+                val totalSec = (preMidnightTotal + overnightEndSec).coerceAtLeast(1)
+                val elapsedSec = (nowSec - startSec).coerceIn(0, totalSec)
+                val remainingSec = ((SECONDS_PER_DAY - nowSec) + overnightEndSec).coerceIn(0, totalSec)
+                currentBlock = active.toNowBlock(
+                    startMin = active.startMin,
+                    endMin = overnightEndMin,
+                    startTime = active.startTime,
+                    endTime = formatHHMM(overnightEndMin),
+                    durationMin = totalSec / 60.0,
+                    elapsedSec = elapsedSec,
+                    remainingSec = remainingSec,
+                    totalSec = totalSec,
+                )
+            } else {
+                val totalSec = (endSec - startSec).coerceAtLeast(1)
+                val elapsedSec = (nowSec - startSec).coerceIn(0, totalSec)
+                val remainingSec = (endSec - nowSec).coerceIn(0, totalSec)
+                currentBlock = active.toNowBlock(
+                    startMin = active.startMin,
+                    endMin = active.endMin,
+                    startTime = active.startTime,
+                    endTime = active.endTime,
+                    durationMin = active.durationMin,
+                    elapsedSec = elapsedSec,
+                    remainingSec = remainingSec,
+                    totalSec = totalSec,
+                )
+            }
+        } else if (hasOvernightSleep && nowSec < overnightEndSec) {
+            inOvernightSleep = true
+            val tpl = morningSleep ?: nightSleep!!
+            val preMidnightSec = nightSleep?.let { ((1440.0 - it.startMin) * 60.0).roundToInt().coerceAtLeast(0) } ?: 0
+            val totalSec = (preMidnightSec + overnightEndSec).coerceAtLeast(1)
+            val elapsedSec = (preMidnightSec + nowSec).coerceIn(0, totalSec)
+            val remainingSec = (overnightEndSec - nowSec).coerceIn(0, totalSec)
+            currentBlock = tpl.toNowBlock(
+                startMin = nightSleep?.startMin ?: 0.0,
+                endMin = overnightEndMin,
+                startTime = nightSleep?.let { formatHHMM(it.startMin) } ?: "00:00",
+                endTime = formatHHMM(overnightEndMin),
+                durationMin = totalSec / 60.0,
+                elapsedSec = elapsedSec,
+                remainingSec = remainingSec,
+                totalSec = totalSec,
+            )
+        }
+
+        val upcoming = valid
+            .filter { b ->
+                if (inOvernightSleep && morningSleep != null && b.id == morningSleep.id) return@filter false
+                (b.startMin * 60.0).roundToInt() > nowSec
+            }
+            .sortedWith(
+                compareBy<TvTimelineBlock>(
+                    { it.startMin },
+                    { blockPriorityTier(it.source) },
+                    { it.endMin },
+                    { blockSourceRank(it.source) },
+                    { it.id },
+                ),
+            )
+            .take(5)
+            .map { b ->
+                val startSec = (b.startMin * 60.0).roundToInt()
+                TvNextBlock(
+                    id = b.id,
+                    label = b.label,
+                    startMin = b.startMin,
+                    endMin = b.endMin,
+                    startTime = b.startTime,
+                    endTime = b.endTime,
+                    durationMin = b.durationMin,
+                    color = b.color,
+                    source = b.source,
+                    sourceId = b.sourceId,
+                    projectName = b.projectName,
+                    calendarName = b.calendarName,
+                    coverUrl = b.coverUrl,
+                    priority = b.priority,
+                    completed = b.completed,
+                    isBreakOrMeal = b.isBreakOrMeal,
+                    startsInSec = (startSec - nowSec).coerceAtLeast(0),
+                )
+            }
+
+        val next = upcoming.firstOrNull()
+        val afterNext = if (next != null) upcoming.drop(1) else emptyList()
+
+        return InterpolatedTvState(
+            snapshot = snapshot,
+            currentBlock = currentBlock,
+            nextBlock = next,
+            upcomingAfterNext = afterNext,
+            elapsedSec = currentBlock?.elapsedSec ?: 0,
+            remainingSec = currentBlock?.remainingSec ?: 0,
+            totalSec = currentBlock?.totalSec ?: 0,
+            progress = currentBlock?.progress?.toFloat()?.coerceIn(0f, 1f) ?: 0f,
+            nextStartsInSec = next?.startsInSec,
+            shouldTriggerImmediateRefresh = shouldTriggerImmediateRefresh,
+        )
+    }
+
+    private fun TvTimelineBlock.toNowBlock(
+        startMin: Double,
+        endMin: Double,
+        startTime: String,
+        endTime: String,
+        durationMin: Double,
+        elapsedSec: Int,
+        remainingSec: Int,
+        totalSec: Int,
+    ): TvNowBlock = TvNowBlock(
+        id = id,
+        label = label,
+        startMin = startMin,
+        endMin = endMin,
+        startTime = startTime,
+        endTime = endTime,
+        durationMin = durationMin,
+        color = color,
+        source = source,
+        sourceId = sourceId,
+        projectName = projectName,
+        calendarName = calendarName,
+        coverUrl = coverUrl,
+        priority = priority,
+        completed = completed,
+        isBreakOrMeal = isBreakOrMeal,
+        elapsedSec = elapsedSec,
+        remainingSec = remainingSec,
+        totalSec = totalSec,
+        progress = (elapsedSec.toDouble() / totalSec.toDouble()).coerceIn(0.0, 1.0),
+    )
 
     /**
      * Formats countdown seconds as `MM:SS` (< 1 hour) or `H:MM:SS` (>= 1 hour).
