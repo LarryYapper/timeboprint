@@ -311,6 +311,11 @@
   align-items: center;
   gap: 3px;
   width: 50px;
+  cursor: grab;
+}
+.tv-card:active,
+.movie-card:active {
+  cursor: grabbing;
 }
 .tv-card__poster-wrap,
 .movie-card__poster-wrap {

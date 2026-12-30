@@ -136,7 +136,7 @@ interface PlannerState {
   loadCalendarsList: () => Promise<void>;
 
   addManualBlock: (at: { startMin: number; durMin?: number }, label?: string) => void;
-  scheduleTvShowOnGrid: (item: DayTvShowItem) => void;
+  scheduleTvShowOnGrid: (item: DayTvShowItem, rawStartMin?: number) => void;
   scheduleMovieOnGrid: (movie: {
     id?: string;
     tmdbId: number;
@@ -146,7 +146,7 @@ interface PlannerState {
     runtimeMin: number;
     releaseYear?: string | null;
     onAirItemId?: string;
-  }) => void;
+  }, rawStartMin?: number) => void;
   removeDayMovie: (tmdbId: number) => void;
   placeBookOnGrid: (book: BookConfig, startMin: number) => void;
   insertWellbeingFix: (fix: {
@@ -818,20 +818,29 @@ export const usePlanner = create<PlannerState>((set, get) => {
       set({ selectedId: null });
     },
 
-    scheduleMovieOnGrid: (movie) => {
+    scheduleMovieOnGrid: (movie, rawStartMin) => {
       const { doc, settings } = get();
       if (!doc) return;
       const dayStart = doc.startHour * 60;
       const dayEnd = (doc.endHour + 1) * 60;
       const durRaw = Math.round((movie.runtimeMin || 120) / 15) * 15;
       const dur = clamp(durRaw, Math.min(30, dayEnd - dayStart), dayEnd - dayStart);
-      const startMin = findWatchSlot(doc, dur, 'evening', settings.tvDefaultTimes);
+      const startMin = rawStartMin !== undefined
+        ? clamp(snapMinutes(rawStartMin), dayStart, dayEnd - dur)
+        : findWatchSlot(doc, dur, 'evening', settings.tvDefaultTimes);
       const movieKey = movie.onAirItemId ? `onair:${movie.onAirItemId}` : String(movie.tmdbId);
       const movieSourceId = `movie:${movieKey}`;
       const posterUrl = movie.posterUrl
         ?? (movie.posterPath ? `/api/tmdb/poster?path=${encodeURIComponent(movie.posterPath)}` : undefined);
 
       const existingBlock = doc.blocks.find((b) => b.sourceId === movieSourceId);
+      if (existingBlock && rawStartMin !== undefined) {
+        const existingDur = Math.max(15, existingBlock.endMin - existingBlock.startMin);
+        const movedStart = clamp(snapMinutes(rawStartMin), dayStart, dayEnd - existingDur);
+        commitDoc(set, moveBlock(doc, existingBlock.id, { startMin: movedStart }), settings);
+        set({ selectedId: null });
+        return;
+      }
       const createdBlock = existingBlock
         ? null
         : createBlock({
@@ -879,21 +888,30 @@ export const usePlanner = create<PlannerState>((set, get) => {
       set({ selectedId: null });
     },
 
-    scheduleTvShowOnGrid: (item) => {
+    scheduleTvShowOnGrid: (item, rawStartMin) => {
       const { doc, settings } = get();
       if (!doc) return;
       const tod = item.preferredTimeOfDay ?? 'evening';
       const tvSourceId =
         (item.slotCountOnDay ?? 1) > 1 ? `tv:${item.showId}:${tod}` : `tv:${item.showId}`;
-      const existing = doc.blocks.find((b) => b.sourceId === tvSourceId);
-      if (existing) {
-        set({ selectedId: existing.id });
-        return;
-      }
       const dayStart = doc.startHour * 60;
       const dayEnd = (doc.endHour + 1) * 60;
+      const existing = doc.blocks.find((b) => b.sourceId === tvSourceId);
+      if (existing) {
+        if (rawStartMin !== undefined) {
+          const existingDur = Math.max(15, existing.endMin - existing.startMin);
+          const movedStart = clamp(snapMinutes(rawStartMin), dayStart, dayEnd - existingDur);
+          commitDoc(set, moveBlock(doc, existing.id, { startMin: movedStart }), settings);
+          set({ selectedId: null });
+        } else {
+          set({ selectedId: existing.id });
+        }
+        return;
+      }
       const dur = clamp(snapMinutes(item.runtimeMin || 45), Math.min(15, dayEnd - dayStart), dayEnd - dayStart);
-      const startMin = findWatchSlot(doc, dur, tod, settings.tvDefaultTimes);
+      const startMin = rawStartMin !== undefined
+        ? clamp(snapMinutes(rawStartMin), dayStart, dayEnd - dur)
+        : findWatchSlot(doc, dur, tod, settings.tvDefaultTimes);
       const label = item.episodeCode ? `${item.name} · ${item.episodeCode}` : item.name;
       const block = createBlock({
         label,
