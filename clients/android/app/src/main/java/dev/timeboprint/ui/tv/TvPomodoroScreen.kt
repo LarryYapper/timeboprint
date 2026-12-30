@@ -799,9 +799,7 @@ fun TvPomodoroDisplayContent(
             // Zone 3: Bottom Horizon Dock (~104dp) — hidden in Calm Minimal mode
             if (!isMinimal) {
                 TvBottomHorizonDock(
-                    isFreeTime = interpolated?.currentBlock == null,
                     nextBlock = interpolated?.nextBlock,
-                    nextStartsInSec = interpolated?.nextStartsInSec,
                     upcomingAfterNext = interpolated?.upcomingAfterNext.orEmpty(),
                     quote = snapshot?.quote.orEmpty(),
                     isCzech = isCzech,
@@ -1214,35 +1212,19 @@ private fun TvActiveBlockHero(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                Text(
-                    text = countdownText,
-                    color = timerColor,
-                    style = TextStyle(
-                        fontSize = if (isCompactNumeric) 94.sp else 118.sp,
-                        lineHeight = if (isCompactNumeric) 98.sp else 120.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-3.0).sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-
-                Text(
-                    text = "$pct% · $durationLabel",
-                    color = TimeboColors.Secondary,
-                    style = TextStyle(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    modifier = Modifier.padding(bottom = 18.dp),
-                )
-            }
+            Text(
+                text = countdownText,
+                color = timerColor,
+                style = TextStyle(
+                    fontSize = if (isCompactNumeric) 94.sp else 118.sp,
+                    lineHeight = if (isCompactNumeric) 98.sp else 120.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-3.0).sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
 
             Spacer(modifier = Modifier.height(4.dp))
 
@@ -1275,10 +1257,20 @@ private fun TvActiveBlockHero(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = block.startTime,
                         color = TimeboColors.Muted,
+                        style = TextStyle(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                    Text(
+                        text = "$pct% · $durationLabel",
+                        color = TimeboColors.Secondary,
                         style = TextStyle(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -1564,9 +1556,7 @@ private fun TvLoadingOrOfflineHero(
 
 @Composable
 private fun TvBottomHorizonDock(
-    isFreeTime: Boolean,
     nextBlock: TvNextBlock?,
-    nextStartsInSec: Int?,
     upcomingAfterNext: List<TvNextBlock>,
     quote: String,
     isCzech: Boolean,
@@ -1589,15 +1579,7 @@ private fun TvBottomHorizonDock(
         ) {
             if (nextBlock != null) {
                 val stripeColor = parseBlockColor(nextBlock.color, TimeboColors.Ochre)
-                val nextEyebrow = if (isCzech) "DALŠÍ · ${nextBlock.startTime}" else "UP NEXT · ${nextBlock.startTime}"
-                // In Free Time, the center hero already counts down to nextBlock — omit duplicate "za X min" here
-                val startsLabel = if (isFreeTime) {
-                    ""
-                } else {
-                    nextStartsInSec?.let {
-                        TvCountdownInterpolator.formatStartsIn(it, isCzech)
-                    }.orEmpty()
-                }
+                val nextEyebrow = if (isCzech) "DALŠÍ" else "UP NEXT"
                 val durationLabel = TvCountdownInterpolator.formatDurationMin(nextBlock.durationMin)
 
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -1613,33 +1595,15 @@ private fun TvBottomHorizonDock(
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = nextEyebrow,
-                                color = TimeboColors.Secondary,
-                                style = TextStyle(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.2.sp,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
-                            if (startsLabel.isNotBlank()) {
-                                Text(
-                                    text = startsLabel,
-                                    color = TimeboColors.Terracotta,
-                                    style = TextStyle(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                )
-                            }
-                        }
+                        Text(
+                            text = nextEyebrow,
+                            color = TimeboColors.Secondary,
+                            style = TextStyle(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp,
+                            ),
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
