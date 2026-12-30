@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { addDaysISO } from '../../shared/date.ts';
-import type { BookConfig } from '../../shared/types.ts';
+import { addDaysISO, clamp, snapMinutes } from '../../shared/date.ts';
+import type { BookConfig, DayMovieItem, DayTvShowItem } from '../../shared/types.ts';
 import { usePlanner, todayISO, type CreatorAnchor } from '../store/usePlanner';
 import { BlockView } from './BlockView';
 import { BooksDialog } from './BooksDialog';
@@ -76,6 +76,8 @@ export function Planner({
   const [screenRowH, setScreenRowH] = useState<number | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const draggingBookRef = useRef<BookConfig | null>(null);
+  const draggingTvRef = useRef<DayTvShowItem | null>(null);
+  const draggingMovieRef = useRef<DayMovieItem | null>(null);
   const coloredPosterBlocksRef = useRef<Set<string>>(new Set());
 
   const openBooks = onOpenBooks ?? (() => setLocalBooksOpen(true));
@@ -492,6 +494,20 @@ export function Planner({
                           <div
                             key={`${item.showId}:${tod}`}
                             className={`tv-card${item.mode === 'airing' ? ' tv-card--airing' : ''}`}
+                            draggable
+                            onDragStart={(e) => {
+                              draggingTvRef.current = item;
+                              try {
+                                e.dataTransfer.setData('application/x-timebo-tv', `${item.showId}:${tod}`);
+                                e.dataTransfer.effectAllowed = 'copy';
+                              } catch {
+                                // fallback to ref
+                              }
+                            }}
+                            onDragEnd={() => {
+                              draggingTvRef.current = null;
+                              setBookDropPreview(null);
+                            }}
                           >
                             <div className="tv-card__poster-wrap">
                               <button
@@ -507,6 +523,7 @@ export function Planner({
                                     src={item.posterUrl}
                                     alt={item.name}
                                     loading="eager"
+                                    draggable={false}
                                   />
                                 ) : (
                                   <span className="tv-card__fallback">{item.name.slice(0, 2).toUpperCase()}</span>
@@ -546,7 +563,24 @@ export function Planner({
                           movie.posterUrl
                           ?? (movie.posterPath ? `/api/tmdb/poster?path=${encodeURIComponent(movie.posterPath)}` : null);
                         return (
-                          <div key={`movie:${movieKey}`} className="movie-card">
+                          <div
+                            key={`movie:${movieKey}`}
+                            className="movie-card"
+                            draggable
+                            onDragStart={(e) => {
+                              draggingMovieRef.current = movie;
+                              try {
+                                e.dataTransfer.setData('application/x-timebo-movie', movieKey);
+                                e.dataTransfer.effectAllowed = 'copy';
+                              } catch {
+                                // fallback to ref
+                              }
+                            }}
+                            onDragEnd={() => {
+                              draggingMovieRef.current = null;
+                              setBookDropPreview(null);
+                            }}
+                          >
                             <div className="movie-card__poster-wrap">
                               <button
                                 type="button"
@@ -561,6 +595,7 @@ export function Planner({
                                     src={posterSrc}
                                     alt={movie.title}
                                     loading="eager"
+                                    draggable={false}
                                   />
                                 ) : (
                                   <span className="tv-card__fallback">{movie.title.slice(0, 2).toUpperCase()}</span>
@@ -606,14 +641,36 @@ export function Planner({
             const bookId =
               draggingBookRef.current?.id
               || e.dataTransfer?.getData?.('application/x-timebo-book');
-            if (!bookId) return;
+            const tvKey =
+              draggingTvRef.current
+                ? `${draggingTvRef.current.showId}:${draggingTvRef.current.preferredTimeOfDay ?? 'evening'}`
+                : e.dataTransfer?.getData?.('application/x-timebo-tv');
+            const movieKey =
+              draggingMovieRef.current
+                ? (draggingMovieRef.current.onAirItemId ? `onair:${draggingMovieRef.current.onAirItemId}` : String(draggingMovieRef.current.tmdbId))
+                : e.dataTransfer?.getData?.('application/x-timebo-movie');
+            if (!bookId && !tvKey && !movieKey) return;
             e.preventDefault();
             const blocksEl = e.currentTarget.querySelector('.blocks');
             if (!blocksEl) return;
             const rect = blocksEl.getBoundingClientRect();
             const liveRowH = rect.height > 0 ? rect.height / hours.length : fit.rowH;
-            const startMin = minutesFromPoint(e.clientX, e.clientY, rect, doc.startHour, doc.endHour, liveRowH);
-            setBookDropPreview({ startMin, durMin: 15 });
+            const rawStart = minutesFromPoint(e.clientX, e.clientY, rect, doc.startHour, doc.endHour, liveRowH);
+            const dayStart = doc.startHour * 60;
+            const dayEnd = (doc.endHour + 1) * 60;
+            let durMin = 15;
+            if (tvKey) {
+              const show = draggingTvRef.current
+                || dayTvItems.find((s) => `${s.showId}:${s.preferredTimeOfDay ?? 'evening'}` === tvKey);
+              durMin = clamp(snapMinutes(show?.runtimeMin || 45), Math.min(15, dayEnd - dayStart), dayEnd - dayStart);
+            } else if (movieKey) {
+              const movie = draggingMovieRef.current
+                || dayMovies.find((m) => (m.onAirItemId ? `onair:${m.onAirItemId}` : String(m.tmdbId)) === movieKey);
+              const rawDur = Math.round((movie?.runtimeMin || 120) / 15) * 15;
+              durMin = clamp(rawDur, Math.min(30, dayEnd - dayStart), dayEnd - dayStart);
+            }
+            const startMin = clamp(snapMinutes(rawStart), dayStart, dayEnd - durMin);
+            setBookDropPreview({ startMin, durMin });
           }}
           onDragLeave={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -628,16 +685,41 @@ export function Planner({
               draggingBookRef.current
               || activeBooks.find((b) => b.id === bookId)
               || null;
+            const tvKey =
+              draggingTvRef.current
+                ? `${draggingTvRef.current.showId}:${draggingTvRef.current.preferredTimeOfDay ?? 'evening'}`
+                : e.dataTransfer?.getData?.('application/x-timebo-tv');
+            const tvShow =
+              draggingTvRef.current
+              || dayTvItems.find((s) => `${s.showId}:${s.preferredTimeOfDay ?? 'evening'}` === tvKey)
+              || null;
+            const movieKey =
+              draggingMovieRef.current
+                ? (draggingMovieRef.current.onAirItemId ? `onair:${draggingMovieRef.current.onAirItemId}` : String(draggingMovieRef.current.tmdbId))
+                : e.dataTransfer?.getData?.('application/x-timebo-movie');
+            const movie =
+              draggingMovieRef.current
+              || dayMovies.find((m) => (m.onAirItemId ? `onair:${m.onAirItemId}` : String(m.tmdbId)) === movieKey)
+              || null;
+
             draggingBookRef.current = null;
+            draggingTvRef.current = null;
+            draggingMovieRef.current = null;
             setBookDropPreview(null);
-            if (!book) return;
+            if (!book && !tvShow && !movie) return;
             e.preventDefault();
             const blocksEl = e.currentTarget.querySelector('.blocks');
             if (!blocksEl) return;
             const rect = blocksEl.getBoundingClientRect();
             const liveRowH = rect.height > 0 ? rect.height / hours.length : fit.rowH;
             const startMin = minutesFromPoint(e.clientX, e.clientY, rect, doc.startHour, doc.endHour, liveRowH);
-            placeBookOnGrid(book, startMin);
+            if (book) {
+              placeBookOnGrid(book, startMin);
+            } else if (tvShow) {
+              scheduleTvShowOnGrid(tvShow, startMin);
+            } else if (movie) {
+              scheduleMovieOnGrid(movie, startMin);
+            }
           }}
         >
           {hours.map((h) => {
