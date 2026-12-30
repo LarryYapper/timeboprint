@@ -331,6 +331,56 @@ class TimeboViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun performTvAction(
+        action: String,
+        blockId: String,
+        delayMin: Int = 15,
+    ) {
+        val currentUrl = _uiState.value.activeUrl
+        if (currentUrl.isBlank() || blockId.isBlank()) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTvRefreshing = true) }
+            val date = _uiState.value.tvSnapshot?.date?.takeIf { it.isNotBlank() }
+                ?: java.time.LocalDate.now().toString()
+            val res = TimeboApiClient.postTvAction(
+                baseUrl = currentUrl,
+                action = action,
+                date = date,
+                blockId = blockId,
+                delayMin = delayMin,
+            )
+            res.onSuccess { payload ->
+                val nowMs = SystemClock.elapsedRealtime()
+                store.saveCachedTvSnapshot(payload)
+                val isCz = payload.isCzech
+                val msg = when (action) {
+                    "start_early" -> if (isCz) "Blok spuštěn dříve" else "Block started early"
+                    "delay" -> if (isCz) "Posunuto o +$delayMin min" else "Delayed by +$delayMin min"
+                    "complete_todoist" -> if (isCz) "Úkol dokončen v Todoistu ✓" else "Completed in Todoist ✓"
+                    else -> null
+                }
+                _uiState.update {
+                    it.copy(
+                        tvSnapshot = payload,
+                        tvFetchedAtMonotonicMs = nowMs,
+                        lastSuccessfulSyncMs = nowMs,
+                        isTvRefreshing = false,
+                        isOffline = false,
+                        statusBanner = msg,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isTvRefreshing = false,
+                        statusBanner = err.message ?: "Action failed",
+                    )
+                }
+            }
+        }
+    }
+
     fun setKeepScreenOn(enabled: Boolean) {
         viewModelScope.launch {
             store.setKeepScreenOn(enabled)

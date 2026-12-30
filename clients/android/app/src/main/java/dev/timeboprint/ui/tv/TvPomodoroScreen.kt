@@ -46,10 +46,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ScreenLockPortrait
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Timer
@@ -155,6 +158,7 @@ private data class TransitionCueBanner(
 fun TvPomodoroScreen(
     state: TimeboUiState,
     onRefreshNow: () -> Unit,
+    onPerformTvAction: (action: String, blockId: String) -> Unit = { _, _ -> },
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onChangeDimMode: (DimMode) -> Unit,
     onChangeSecondsDisplayMode: (SecondsDisplayMode) -> Unit,
@@ -449,6 +453,8 @@ fun TvPomodoroScreen(
         ) {
             TvRemoteDrawer(
                 isCzech = isCzech,
+                currentBlock = state.tvSnapshot?.currentBlock,
+                nextBlock = state.tvSnapshot?.nextBlock,
                 secondsDisplayMode = state.config.secondsDisplayMode,
                 tvViewMode = state.config.tvViewMode,
                 chimeMode = state.config.chimeMode,
@@ -461,6 +467,18 @@ fun TvPomodoroScreen(
                 availableUpdate = state.availableUpdate,
                 updateDownloadProgress = state.updateDownloadProgress,
                 firstItemFocusRequester = drawerFirstItemFocusRequester,
+                onCompleteTodoist = { blockId ->
+                    onPerformTvAction("complete_todoist", blockId)
+                    drawerOpen = false
+                },
+                onStartNextEarly = { blockId ->
+                    onPerformTvAction("start_early", blockId)
+                    drawerOpen = false
+                },
+                onDelayBlock = { blockId ->
+                    onPerformTvAction("delay", blockId)
+                    drawerOpen = false
+                },
                 onCycleSecondsMode = { onChangeSecondsDisplayMode(state.config.secondsDisplayMode.next()) },
                 onToggleViewMode = { onChangeTvViewMode(state.config.tvViewMode.toggle()) },
                 onOpenDayTimeline = {
@@ -1196,6 +1214,18 @@ private fun TvActiveBlockHero(
                         modifier = Modifier
                             .background(TimeboColors.Card, RoundedCornerShape(6.dp))
                             .border(1.dp, TimeboColors.Border, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+                if (block.completed) {
+                    Text(
+                        text = if (isCzech) "✓ HOTOVO" else "✓ DONE",
+                        color = TimeboColors.StatusOk,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(TimeboColors.StatusOk.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                            .border(1.dp, TimeboColors.StatusOk.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
@@ -1980,6 +2010,8 @@ private fun TvDayTimelineOverlay(
 @Composable
 private fun TvRemoteDrawer(
     isCzech: Boolean,
+    currentBlock: TvNowBlock?,
+    nextBlock: TvNextBlock?,
     secondsDisplayMode: SecondsDisplayMode,
     tvViewMode: TvViewMode,
     chimeMode: ChimeMode,
@@ -1992,6 +2024,9 @@ private fun TvRemoteDrawer(
     availableUpdate: AppUpdateInfo?,
     updateDownloadProgress: Int?,
     firstItemFocusRequester: FocusRequester,
+    onCompleteTodoist: (String) -> Unit,
+    onStartNextEarly: (String) -> Unit,
+    onDelayBlock: (String) -> Unit,
     onCycleSecondsMode: () -> Unit,
     onToggleViewMode: () -> Unit,
     onOpenDayTimeline: () -> Unit,
@@ -2099,6 +2134,42 @@ private fun TvRemoteDrawer(
             modifier = Modifier.focusRequester(firstItemFocusRequester),
             onClick = onCheckOrDownloadUpdate,
         )
+
+        // Contextual Quick Actions for active / upcoming blocks (syncs live to PC, Phone & Todoist)
+        if (currentBlock != null && currentBlock.source == "todoist" && !currentBlock.completed) {
+            TvDrawerActionRow(
+                icon = Icons.Default.CheckCircle,
+                title = if (isCzech) "Dokončit úkol v Todoistu" else "Complete in Todoist",
+                subtitle = currentBlock.label,
+                badge = "✓",
+                badgeActive = true,
+                onClick = { onCompleteTodoist(currentBlock.id) },
+            )
+        }
+
+        if (nextBlock != null) {
+            TvDrawerActionRow(
+                icon = Icons.Default.PlayArrow,
+                title = if (isCzech) "Začít další blok teď" else "Start next block now",
+                subtitle = "${nextBlock.label} (${nextBlock.startTime})",
+                badge = if (isCzech) "TEĎ" else "NOW",
+                badgeActive = false,
+                onClick = { onStartNextEarly(nextBlock.id) },
+            )
+        }
+
+        val delayTargetId = currentBlock?.id ?: nextBlock?.id
+        val delayTargetLabel = currentBlock?.label ?: nextBlock?.label
+        if (delayTargetId != null && delayTargetLabel != null) {
+            TvDrawerActionRow(
+                icon = Icons.Default.Schedule,
+                title = if (isCzech) "Posunout blok o +15 min" else "Delay block by +15 min",
+                subtitle = delayTargetLabel,
+                badge = "+15m",
+                badgeActive = false,
+                onClick = { onDelayBlock(delayTargetId) },
+            )
+        }
 
         TvDrawerActionRow(
             icon = Icons.Default.Timer,

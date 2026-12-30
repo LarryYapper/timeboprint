@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addDaysISO, posterUrlForPath, todayISOInZone, zonedParts } from '../shared/date.ts';
-import { buildTvNowState, parseTvNowSecOfDay } from '../shared/tvDisplay.ts';
+import { applyTvActionToDay, buildTvNowState, parseTvNowSecOfDay, type TvBlockActionKind } from '../shared/tvDisplay.ts';
 import type { BootstrapResponse, DayDoc, Settings, TvBirthdaysDTO, TvMediaItemDTO } from '../shared/types.ts';
 import {
   buildNetworkInfo,
@@ -73,7 +73,7 @@ const MIME_TYPES: Record<string, string> = {
 
 const CORS_GET_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
@@ -258,7 +258,13 @@ export function createAppServer(opts?: {
     try {
       if (
         method === 'OPTIONS'
-        && (pathname === '/api/health' || pathname === '/api/tv/now' || pathname === '/api/tv/events' || pathname === '/api/network/info')
+        && (
+          pathname === '/api/health'
+          || pathname === '/api/tv/now'
+          || pathname === '/api/tv/events'
+          || pathname === '/api/tv/action'
+          || pathname === '/api/network/info'
+        )
       ) {
         res.writeHead(204, CORS_GET_HEADERS);
         res.end();
@@ -331,6 +337,99 @@ export function createAppServer(opts?: {
         warmTvExtrasInBackground(date, timeZone, settings);
         const onAirConnected = Boolean((secrets.onAirServerUrl || secrets.onAirRemoteUrl) && secrets.onAirAccessToken);
         const payload = buildTvNowState(doc, settings, nowSecOfDay, now.toISOString(), {
+          birthdays: tvBirthdayCache.get(date)?.data,
+          extraMedia: tvMediaCache.get(date)?.items,
+          hasResolvedMedia: tvMediaCache.has(date) || onAirConnected,
+        });
+        sendJson(res, 200, payload, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
+        return;
+      }
+
+      if (pathname === '/api/tv/action' && method === 'POST') {
+        const body = await readJsonBody<{
+          action?: TvBlockActionKind;
+          date?: string;
+          blockId?: string;
+          nowMin?: number;
+          nowSec?: number;
+          delayMin?: number;
+          timeZone?: string;
+        }>(req);
+        const action = body.action;
+        const blockId = body.blockId?.trim();
+        if (
+          !blockId
+          || (action !== 'start_early' && action !== 'delay' && action !== 'complete_todoist')
+        ) {
+          sendJson(
+            res,
+            400,
+            { error: 'Invalid TV action payload. Expected action and blockId.' },
+            { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' },
+          );
+          return;
+        }
+
+        const now = new Date();
+        const date = body.date && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
+          ? body.date
+          : todayISOInZone(body.timeZone, now);
+        const defaultSecOfDay = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+        const nowSecOfDay = parseTvNowSecOfDay({
+          nowMin: body.nowMin !== undefined ? String(body.nowMin) : null,
+          nowSec: body.nowSec !== undefined ? String(body.nowSec) : null,
+          defaultSecOfDay,
+        });
+        const nowMin = Math.floor(nowSecOfDay / 60);
+
+        const [doc, settings, secrets] = await Promise.all([
+          store.getOrCreateDay(date),
+          store.getSettings(),
+          store.getSecrets(),
+        ]);
+
+        const result = applyTvActionToDay(doc, {
+          action,
+          blockId,
+          nowMin,
+          delayMin: body.delayMin,
+        });
+
+        if (!result.updatedBlock) {
+          sendJson(
+            res,
+            404,
+            { error: `Block "${blockId}" not found on ${date}.` },
+            { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' },
+          );
+          return;
+        }
+
+        // Sync Todoist if applicable (best-effort for schedule move; fail-fast on close if token present)
+        if (secrets.todoistToken && result.updatedBlock.sourceId) {
+          if (result.todoistAction === 'close') {
+            await closeTaskInTodoist(secrets.todoistToken, result.updatedBlock.sourceId);
+          } else if (result.todoistAction === 'schedule') {
+            try {
+              await updateTaskScheduleInTodoist(secrets.todoistToken, result.updatedBlock.sourceId, {
+                action: 'schedule',
+                date,
+                startMin: result.updatedBlock.startMin,
+                durationMin: Math.max(1, Math.round(result.updatedBlock.endMin - result.updatedBlock.startMin)),
+                isRecurring: result.updatedBlock.isRecurring,
+                timeZone: body.timeZone,
+              });
+            } catch {
+              // Keep local schedule update even if Todoist is momentarily unreachable
+            }
+          }
+        }
+
+        const saved = await store.saveDay(result.doc);
+        broadcastTvEvent('schedule-changed', { date, reason: `tv-${action}` });
+
+        const onAirConnected = Boolean((secrets.onAirServerUrl || secrets.onAirRemoteUrl) && secrets.onAirAccessToken);
+        const payload = buildTvNowState(saved, settings, nowSecOfDay, now.toISOString(), {
           birthdays: tvBirthdayCache.get(date)?.data,
           extraMedia: tvMediaCache.get(date)?.items,
           hasResolvedMedia: tvMediaCache.has(date) || onAirConnected,

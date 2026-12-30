@@ -1,4 +1,4 @@
-import { clamp, formatMinutesHHMM, isoWeekdayFromDate, posterUrlForPath, resolveShowTitle } from './date.ts';
+import { clamp, formatMinutesHHMM, isoWeekdayFromDate, posterUrlForPath, resolveShowTitle, snapMinutes } from './date.ts';
 import { CATEGORY } from './defaults.ts';
 import type {
   AppLanguage,
@@ -441,4 +441,89 @@ export function buildTvNowState(
     progress: currentBlock?.progress ?? 0,
     startsInSec: nextBlock?.startsInSec ?? null,
   };
+}
+
+export type TvBlockActionKind = 'start_early' | 'delay' | 'complete_todoist';
+
+export interface TvActionResult {
+  doc: DayDoc;
+  updatedBlock: Block | null;
+  todoistAction: 'schedule' | 'close' | null;
+}
+
+/**
+ * Pure mutator for Android TV quick actions:
+ * - `start_early`: pulls a scheduled block to start right now (snapped to 7.5-min grid),
+ *   trimming any overlapping active non-skeleton block if needed.
+ * - `delay`: shifts a block forward by `delayMin` (default 15m), clamped to day bounds.
+ * - `complete_todoist`: marks a Todoist block `completed: true` while keeping it on the sheet.
+ */
+export function applyTvActionToDay(
+  doc: DayDoc,
+  params: {
+    action: TvBlockActionKind;
+    blockId: string;
+    nowMin: number;
+    delayMin?: number;
+  },
+): TvActionResult {
+  const target = doc.blocks.find((b) => b.id === params.blockId);
+  if (!target) {
+    return { doc, updatedBlock: null, todoistAction: null };
+  }
+
+  const dayStart = doc.startHour * 60;
+  const dayEnd = (doc.endHour + 1) * 60;
+
+  if (params.action === 'complete_todoist') {
+    const updated: Block = { ...target, completed: true };
+    const nextDoc: DayDoc = {
+      ...doc,
+      blocks: doc.blocks.map((b) => (b.id === target.id ? updated : b)),
+    };
+    const todoistAction = target.source === 'todoist' && target.sourceId && !target.completed
+      ? 'close'
+      : null;
+    return { doc: nextDoc, updatedBlock: updated, todoistAction };
+  }
+
+  const dur = Math.max(7.5, target.endMin - target.startMin);
+
+  if (params.action === 'delay') {
+    const shift = Number.isFinite(params.delayMin) && (params.delayMin ?? 0) > 0
+      ? Number(params.delayMin)
+      : 15;
+    const newStart = clamp(snapMinutes(target.startMin + shift), dayStart, Math.max(dayStart, dayEnd - dur));
+    const newEnd = Math.min(dayEnd, newStart + dur);
+    const updated: Block = { ...target, startMin: newStart, endMin: newEnd };
+    const nextDoc: DayDoc = {
+      ...doc,
+      blocks: doc.blocks.map((b) => (b.id === target.id ? updated : b)),
+    };
+    const todoistAction = target.source === 'todoist' && target.sourceId && !target.completed
+      ? 'schedule'
+      : null;
+    return { doc: nextDoc, updatedBlock: updated, todoistAction };
+  }
+
+  // `start_early`: pull target block to start at snapped nowMin
+  const rawNow = Number.isFinite(params.nowMin) ? params.nowMin : target.startMin;
+  const newStart = clamp(snapMinutes(rawNow), dayStart, Math.max(dayStart, dayEnd - dur));
+  const newEnd = Math.min(dayEnd, newStart + dur);
+  const updated: Block = { ...target, startMin: newStart, endMin: newEnd };
+
+  const nextBlocks = doc.blocks.map((b) => {
+    if (b.id === target.id) return updated;
+    // If an active non-skeleton block was currently running across newStart, trim its end cleanly
+    if (b.source !== 'skeleton' && b.startMin < newStart && b.endMin > newStart) {
+      return { ...b, endMin: newStart };
+    }
+    return b;
+  });
+
+  const nextDoc: DayDoc = { ...doc, blocks: nextBlocks };
+  const todoistAction = target.source === 'todoist' && target.sourceId && !target.completed
+    ? 'schedule'
+    : null;
+  return { doc: nextDoc, updatedBlock: updated, todoistAction };
 }

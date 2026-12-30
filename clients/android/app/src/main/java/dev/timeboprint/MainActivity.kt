@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
                         TvPomodoroScreen(
                             state = state,
                             onRefreshNow = { viewModel.refreshTvNow(allowFailover = true) },
+                            onPerformTvAction = { action, blockId -> viewModel.performTvAction(action, blockId) },
                             onToggleKeepScreenOn = viewModel::setKeepScreenOn,
                             onChangeDimMode = viewModel::setDimMode,
                             onChangeSecondsDisplayMode = viewModel::setSecondsDisplayMode,
