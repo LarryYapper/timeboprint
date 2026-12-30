@@ -2089,18 +2089,16 @@ private fun TvRemoteDrawer(
 
         Spacer(modifier = Modifier.height(2.dp))
 
-        // Surface available update right at the top so TV users can update in 2 clicks
-        if (hasPendingUpdate) {
-            TvDrawerActionRow(
-                icon = Icons.Default.SystemUpdate,
-                title = updateTitle,
-                subtitle = updateSubtitle,
-                badge = if (isCzech) "NOVÁ" else "NEW",
-                badgeActive = true,
-                modifier = Modifier.focusRequester(firstItemFocusRequester),
-                onClick = onCheckOrDownloadUpdate,
-            )
-        }
+        // Always keep Updates pinned at the very top so checking -> installing happens in-place without focus jumping
+        TvDrawerActionRow(
+            icon = Icons.Default.SystemUpdate,
+            title = updateTitle,
+            subtitle = updateSubtitle,
+            badge = if (hasPendingUpdate) (if (isCzech) "NOVÁ" else "NEW") else null,
+            badgeActive = hasPendingUpdate,
+            modifier = Modifier.focusRequester(firstItemFocusRequester),
+            onClick = onCheckOrDownloadUpdate,
+        )
 
         TvDrawerActionRow(
             icon = Icons.Default.Timer,
@@ -2108,7 +2106,6 @@ private fun TvRemoteDrawer(
             subtitle = secondsSubtitle,
             badge = secondsBadge,
             badgeActive = secondsDisplayMode != SecondsDisplayMode.OFF,
-            modifier = if (!hasPendingUpdate) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
             onClick = onCycleSecondsMode,
         )
 
@@ -2182,15 +2179,6 @@ private fun TvRemoteDrawer(
             subtitle = if (isCzech) "LAN vyhledávání a Tailscale URL" else "LAN discovery & Tailscale URLs",
             onClick = onOpenServerConnection,
         )
-
-        if (!hasPendingUpdate) {
-            TvDrawerActionRow(
-                icon = Icons.Default.SystemUpdate,
-                title = updateTitle,
-                subtitle = updateSubtitle,
-                onClick = onCheckOrDownloadUpdate,
-            )
-        }
     }
 }
 
