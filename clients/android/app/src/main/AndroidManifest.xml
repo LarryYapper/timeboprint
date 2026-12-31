@@ -22,9 +22,13 @@
         android:name="android.hardware.camera.autofocus"
         android:required="false" />
 
-    <!-- Android 11+ package visibility for Todoist & external OAuth/browser handoff from PhoneWebScreen -->
+    <!-- Android 11+ package visibility for Todoist, Jellyfin/Wholphin media clients & external links -->
     <queries>
         <package android:name="com.todoist" />
+        <package android:name="org.jellyfin.androidtv" />
+        <package android:name="org.jellyfin.mobile" />
+        <package android:name="com.github.damontecres.wholphin" />
+        <package android:name="dev.jdtech.jellyfin" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="todoist" />

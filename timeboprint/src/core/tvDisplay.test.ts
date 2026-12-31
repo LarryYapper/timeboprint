@@ -336,6 +336,39 @@ describe('core/tvDisplay', () => {
     expect(completed.doc.blocks.find((b) => b.id === 'td1')?.completed).toBe(true);
   });
 
+  it('reports simultaneous blocks (concurrentBlocks & nextConcurrent) and Jellyfin playUrl', () => {
+    const doc = makeDoc([
+      { id: 'bf', label: 'Snídaně', startMin: 525, endMin: 555, color: '#eca621', source: 'skeleton' },
+      {
+        id: 'fb',
+        label: 'Fleabag · S01E03',
+        startMin: 525,
+        endMin: 547.5,
+        color: '#4a1d3f',
+        source: 'manual',
+        sourceId: 'tv:onair:abc12345',
+        coverUrl: '/api/onair/image?itemId=abc12345&tag=xyz',
+      },
+      { id: 'work', label: 'Police', startMin: 555, endMin: 615, color: '#d97706', source: 'todoist' },
+    ]);
+
+    // At 08:40 -> nextBlock is Fleabag (non-skeleton) and nextConcurrent has Snídaně; upcomingBlocks excludes Snídaně
+    const before = buildTvNowState(doc, DEFAULT_SETTINGS, 8 * 3600 + 40 * 60, ISO, {
+      jellyfinBaseUrl: 'http://192.168.1.10:8096',
+    });
+    expect(before.nextBlock?.id).toBe('fb');
+    expect(before.nextBlock?.playUrl).toBe('http://192.168.1.10:8096/web/index.html#!/details?id=abc12345');
+    expect(before.nextConcurrent.map((b) => b.id)).toEqual(['bf']);
+    expect(before.upcomingBlocks.map((b) => b.id)).toEqual(['fb', 'work']);
+
+    // At 08:50 -> currentBlock is Fleabag and concurrentBlocks includes Snídaně
+    const during = buildTvNowState(doc, DEFAULT_SETTINGS, 8 * 3600 + 50 * 60, ISO, {
+      jellyfinBaseUrl: 'http://192.168.1.10:8096',
+    });
+    expect(during.currentBlock?.id).toBe('fb');
+    expect(during.concurrentBlocks.map((b) => b.id)).toEqual(['bf']);
+  });
+
   it('parses nowMin and nowSec query parameters cleanly', () => {
     expect(parseTvNowSecOfDay({ nowSec: '36045', defaultSecOfDay: 0 })).toBe(36045);
     expect(parseTvNowSecOfDay({ nowMin: '600', defaultSecOfDay: 0 })).toBe(36000);

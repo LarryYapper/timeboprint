@@ -56,7 +56,7 @@ function selectedBoxShadow(
 }
 
 export function BlockView({ block, segments, startHour, endHour, rowH, refNumber }: Props) {
-  const { t } = useT();
+  const { lang, t } = useT();
   const color = usePlanner((s) => s.colorMap[block.id] ?? block.color);
   const docDate = usePlanner((s) => s.doc?.date ?? null);
   const selected = usePlanner((s) => s.selectedId === block.id);
@@ -75,6 +75,8 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
   const hasToken = usePlanner((s) => s.secretsStatus.hasTodoistToken);
   const todoistProjects = usePlanner((s) => s.todoistProjects);
   const todoistOpenTarget = usePlanner((s) => s.settings.todoistOpenTarget);
+  const onAirServerUrl = usePlanner((s) => s.secretsStatus.onAirServerUrl);
+  const onAirRemoteUrl = usePlanner((s) => s.secretsStatus.onAirRemoteUrl);
   const tvShows = usePlanner((s) => s.settings.tvShows);
   const books = usePlanner((s) => s.settings.books);
   const syncState = usePlanner((s) => (block.sourceId ? s.taskSyncStatus[block.sourceId] : undefined));
@@ -104,6 +106,14 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
   const isTodoist = block.source === 'todoist';
   const isManual = block.source === 'manual';
   const isCompleted = Boolean(block.completed);
+  const jellyfinPlayUrl = (() => {
+    const base = (onAirServerUrl || onAirRemoteUrl || '').trim().replace(/\/+$/, '');
+    if (!base) return null;
+    const sidMatch = (block.sourceId ?? '').match(/^(?:tv|movie):onair:([A-Za-z0-9-]+)(?::|$)/);
+    const coverMatch = (block.coverUrl ?? '').match(/[?&]itemId=([A-Za-z0-9-]+)/);
+    const itemId = sidMatch?.[1] ?? coverMatch?.[1];
+    return itemId ? `${base}/web/index.html#!/details?id=${encodeURIComponent(itemId)}` : null;
+  })();
   const ink = isCalendar ? 'var(--ink)' : readableInk(color);
   const hourCount = Math.max(1, endHour - startHour + 1);
 
@@ -499,6 +509,24 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
             </div>
           )}
           <div className="block-bar__actions">
+            {jellyfinPlayUrl && (
+              <a
+                href={jellyfinPlayUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="block-bar__btn block-bar__btn--ok"
+                style={{ textDecoration: 'none' }}
+                onClick={() => {
+                  const now = new Date();
+                  const nowMin = now.getHours() * 60 + now.getMinutes();
+                  const dur = Math.max(7.5, block.endMin - block.startMin);
+                  const snapped = Math.round(nowMin / 7.5) * 7.5;
+                  move(block.id, { startMin: Math.min(snapped, 1440 - dur) });
+                }}
+              >
+                ▶ {lang === 'en' ? 'Play' : 'Přehrát'}
+              </a>
+            )}
             {isCalendar && (
               <button
                 type="button"

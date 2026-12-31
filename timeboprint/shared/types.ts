@@ -353,6 +353,8 @@ export interface TvNowBlockDTO {
   priority?: 1 | 2 | 3 | 4;
   completed?: boolean;
   isBreakOrMeal?: boolean;
+  playUrl?: string;
+  jellyfinItemId?: string;
   elapsedSec: number;
   remainingSec: number;
   totalSec: number;
@@ -376,6 +378,8 @@ export interface TvNextBlockDTO {
   priority?: 1 | 2 | 3 | 4;
   completed?: boolean;
   isBreakOrMeal?: boolean;
+  playUrl?: string;
+  jellyfinItemId?: string;
   startsInSec: number;
 }
 
@@ -396,6 +400,8 @@ export interface TvTimelineBlockDTO {
   priority?: 1 | 2 | 3 | 4;
   completed?: boolean;
   isBreakOrMeal?: boolean;
+  playUrl?: string;
+  jellyfinItemId?: string;
   status: TvBlockTimelineStatus;
 }
 
@@ -420,7 +426,9 @@ export interface TvNowResponse {
   nowSecOfDay: number;
   nowMin: number;
   currentBlock: TvNowBlockDTO | null;
+  concurrentBlocks: TvNowBlockDTO[];
   nextBlock: TvNextBlockDTO | null;
+  nextConcurrent: TvNextBlockDTO[];
   upcomingBlocks: TvNextBlockDTO[];
   allBlocks: TvTimelineBlockDTO[];
   todayMedia: TvMediaItemDTO[];

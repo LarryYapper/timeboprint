@@ -159,6 +159,7 @@ fun TvPomodoroScreen(
     state: TimeboUiState,
     onRefreshNow: () -> Unit,
     onPerformTvAction: (action: String, blockId: String) -> Unit = { _, _ -> },
+    onPlayMedia: (blockId: String, playUrl: String?, jellyfinItemId: String?) -> Unit = { _, _, _ -> },
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onChangeDimMode: (DimMode) -> Unit,
     onChangeSecondsDisplayMode: (SecondsDisplayMode) -> Unit,
@@ -469,6 +470,10 @@ fun TvPomodoroScreen(
                 firstItemFocusRequester = drawerFirstItemFocusRequester,
                 onCompleteTodoist = { blockId ->
                     onPerformTvAction("complete_todoist", blockId)
+                    drawerOpen = false
+                },
+                onPlayMedia = { blockId, playUrl, itemId ->
+                    onPlayMedia(blockId, playUrl, itemId)
                     drawerOpen = false
                 },
                 onStartNextEarly = { blockId ->
@@ -791,6 +796,7 @@ fun TvPomodoroDisplayContent(
                         TvActiveBlockHero(
                             baseUrl = baseUrl,
                             block = interpolated.currentBlock,
+                            concurrentBlocks = snapshot?.concurrentBlocks.orEmpty(),
                             interpolated = interpolated,
                             secondsDisplayMode = secondsDisplayMode,
                             isMinimal = isMinimal,
@@ -818,6 +824,7 @@ fun TvPomodoroDisplayContent(
             if (!isMinimal) {
                 TvBottomHorizonDock(
                     nextBlock = interpolated?.nextBlock,
+                    nextConcurrent = snapshot?.nextConcurrent.orEmpty(),
                     upcomingAfterNext = interpolated?.upcomingAfterNext.orEmpty(),
                     quote = snapshot?.quote.orEmpty(),
                     isCzech = isCzech,
@@ -1025,6 +1032,7 @@ private fun TvTopUtilityStrip(
 private fun TvActiveBlockHero(
     baseUrl: String,
     block: TvNowBlock,
+    concurrentBlocks: List<TvNowBlock> = emptyList(),
     interpolated: InterpolatedTvState,
     secondsDisplayMode: SecondsDisplayMode,
     isMinimal: Boolean,
@@ -1241,6 +1249,40 @@ private fun TvActiveBlockHero(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+
+            if (concurrentBlocks.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    concurrentBlocks.take(2).forEach { other ->
+                        val otherColor = parseBlockColor(other.color, TimeboColors.Ochre)
+                        Row(
+                            modifier = Modifier
+                                .background(TimeboColors.Card, RoundedCornerShape(999.dp))
+                                .border(1.dp, TimeboColors.Border, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(otherColor, CircleShape),
+                            )
+                            Text(
+                                text = (if (isCzech) "Zároveň: " else "Also now: ") +
+                                    "${other.label} (${other.startTime}–${other.endTime})",
+                                color = TimeboColors.Ivory.copy(alpha = 0.88f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
 
             Text(
                 text = countdownText,
@@ -1587,6 +1629,7 @@ private fun TvLoadingOrOfflineHero(
 @Composable
 private fun TvBottomHorizonDock(
     nextBlock: TvNextBlock?,
+    nextConcurrent: List<TvNextBlock> = emptyList(),
     upcomingAfterNext: List<TvNextBlock>,
     quote: String,
     isCzech: Boolean,
@@ -1609,7 +1652,17 @@ private fun TvBottomHorizonDock(
         ) {
             if (nextBlock != null) {
                 val stripeColor = parseBlockColor(nextBlock.color, TimeboColors.Ochre)
-                val nextEyebrow = if (isCzech) "DALŠÍ" else "UP NEXT"
+                val nextEyebrow = when {
+                    nextConcurrent.isNotEmpty() && isCzech -> "DALŠÍ · ZÁROVEŇ"
+                    nextConcurrent.isNotEmpty() -> "UP NEXT · TOGETHER"
+                    isCzech -> "DALŠÍ"
+                    else -> "UP NEXT"
+                }
+                val combinedTitle = if (nextConcurrent.isNotEmpty()) {
+                    "${nextBlock.label} + ${nextConcurrent.joinToString(" + ") { it.label }}"
+                } else {
+                    nextBlock.label
+                }
                 val durationLabel = TvCountdownInterpolator.formatDurationMin(nextBlock.durationMin)
 
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -1627,7 +1680,7 @@ private fun TvBottomHorizonDock(
                     ) {
                         Text(
                             text = nextEyebrow,
-                            color = TimeboColors.Secondary,
+                            color = if (nextConcurrent.isNotEmpty()) TimeboColors.Ochre else TimeboColors.Secondary,
                             style = TextStyle(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1641,7 +1694,7 @@ private fun TvBottomHorizonDock(
                             verticalAlignment = Alignment.Bottom,
                         ) {
                             Text(
-                                text = nextBlock.label,
+                                text = combinedTitle,
                                 color = TimeboColors.Ivory,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2025,6 +2078,7 @@ private fun TvRemoteDrawer(
     updateDownloadProgress: Int?,
     firstItemFocusRequester: FocusRequester,
     onCompleteTodoist: (String) -> Unit,
+    onPlayMedia: (blockId: String, playUrl: String?, jellyfinItemId: String?) -> Unit,
     onStartNextEarly: (String) -> Unit,
     onDelayBlock: (String) -> Unit,
     onCycleSecondsMode: () -> Unit,
@@ -2136,6 +2190,28 @@ private fun TvRemoteDrawer(
         )
 
         // Contextual Quick Actions for active / upcoming blocks (syncs live to PC, Phone & Todoist)
+        val playableCurrent = currentBlock?.takeIf { !it.playUrl.isNullOrBlank() || !it.jellyfinItemId.isNullOrBlank() }
+        val playableNext = nextBlock?.takeIf { !it.playUrl.isNullOrBlank() || !it.jellyfinItemId.isNullOrBlank() }
+        if (playableCurrent != null) {
+            TvDrawerActionRow(
+                icon = Icons.Default.PlayArrow,
+                title = if (isCzech) "Přehrát: ${playableCurrent.label}" else "Play: ${playableCurrent.label}",
+                subtitle = if (isCzech) "Spustí v Jellyfin / Wholphin a zarovná blok na teď" else "Opens in Jellyfin / Wholphin & aligns block to now",
+                badge = "▶",
+                badgeActive = true,
+                onClick = { onPlayMedia(playableCurrent.id, playableCurrent.playUrl, playableCurrent.jellyfinItemId) },
+            )
+        } else if (playableNext != null) {
+            TvDrawerActionRow(
+                icon = Icons.Default.PlayArrow,
+                title = if (isCzech) "Přehrát: ${playableNext.label}" else "Play: ${playableNext.label}",
+                subtitle = if (isCzech) "Spustí v Jellyfin / Wholphin a posune blok na teď" else "Opens in Jellyfin / Wholphin & starts block now",
+                badge = "▶",
+                badgeActive = true,
+                onClick = { onPlayMedia(playableNext.id, playableNext.playUrl, playableNext.jellyfinItemId) },
+            )
+        }
+
         if (currentBlock != null && currentBlock.source == "todoist" && !currentBlock.completed) {
             TvDrawerActionRow(
                 icon = Icons.Default.CheckCircle,
