@@ -109,6 +109,7 @@ interface PlannerState {
 
   bootstrap: (initialDate?: string) => Promise<void>;
   openDate: (date: string) => Promise<void>;
+  refreshCurrentDayFromServer: (opts?: { force?: boolean }) => Promise<void>;
   select: (id: string | null) => void;
   setDragPreview: (p: { startMin: number; durMin: number } | null) => void;
   setCreatorPreview: (p: { startMin: number; durMin: number } | null) => void;
@@ -229,6 +230,8 @@ function recolor(doc: DayDoc, settings: Settings): Record<string, string> {
   return assignColors(doc.blocks, settings.taskPalette);
 }
 
+let lastLocalSaveAt = 0;
+
 function flushDaySave(date: string): void {
   const timer = daySaveTimers.get(date);
   if (timer) {
@@ -238,6 +241,7 @@ function flushDaySave(date: string): void {
   const doc = pendingDayDocs.get(date);
   if (doc) {
     pendingDayDocs.delete(date);
+    lastLocalSaveAt = Date.now();
     void api.saveDay(doc).catch(() => {
       // Non-fatal in background; next edit retries
     });
@@ -246,6 +250,7 @@ function flushDaySave(date: string): void {
 
 function scheduleDaySave(doc: DayDoc): void {
   pendingDayDocs.set(doc.date, doc);
+  lastLocalSaveAt = Date.now();
   const existing = daySaveTimers.get(doc.date);
   if (existing) clearTimeout(existing);
   const date = doc.date;
@@ -256,6 +261,7 @@ function scheduleDaySave(doc: DayDoc): void {
       const latest = pendingDayDocs.get(date);
       if (!latest) return;
       pendingDayDocs.delete(date);
+      lastLocalSaveAt = Date.now();
       void api.saveDay(latest).catch(() => {
         // Ignore transient save error
       });
@@ -469,6 +475,28 @@ export const usePlanner = create<PlannerState>((set, get) => {
       } catch (e) {
         if (seq !== navSeq) return;
         set({ bannerError: e instanceof Error ? e.message : 'Failed to load planner.' });
+      }
+    },
+
+    refreshCurrentDayFromServer: async (opts) => {
+      const currentDoc = get().doc;
+      if (!currentDoc) return;
+      const date = currentDoc.date;
+      if (!opts?.force && (pendingDayDocs.has(date) || Date.now() - lastLocalSaveAt < 1200)) {
+        return;
+      }
+      try {
+        const res = await api.bootstrap(date);
+        // Only apply if user is still viewing the same date and hasn't started editing in the meantime
+        if (get().doc?.date !== date || pendingDayDocs.has(date)) return;
+        set({
+          doc: res.day,
+          settings: res.settings,
+          secretsStatus: res.secretsStatus,
+          colorMap: recolor(res.day, res.settings),
+        });
+      } catch {
+        // Ignore transient network errors during background sync
       }
     },
 
