@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { todayISOInZone } from '../shared/date.ts';
-import { usePlanner } from './store/usePlanner';
+import { flushAllPendingDaySaves, usePlanner } from './store/usePlanner';
 import { Planner } from './ui/Planner';
 import { Toolbar } from './ui/Toolbar';
 import { SettingsDialog } from './ui/SettingsDialog';
@@ -104,16 +104,25 @@ export default function App() {
       }
     };
     const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushAllPendingDaySaves();
+        return;
+      }
       if (document.visibilityState === 'visible') {
         checkRollover();
         void refreshCurrentDayFromServer({ force: true });
       }
     };
+    const onPageHide = () => {
+      flushAllPendingDaySaves();
+    };
     window.addEventListener('focus', checkRollover);
+    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibility);
     const timer = setInterval(checkRollover, 60_000);
     return () => {
       window.removeEventListener('focus', checkRollover);
+      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(timer);
     };
