@@ -489,7 +489,13 @@ export function Planner({
                         const tod = item.preferredTimeOfDay ?? 'evening';
                         const tvSourceId =
                           (item.slotCountOnDay ?? 1) > 1 ? `tv:${item.showId}:${tod}` : `tv:${item.showId}`;
-                        const alreadyOnGrid = doc.blocks.some((b) => b.sourceId === tvSourceId);
+                        const nameLower = item.name.trim().toLowerCase();
+                        const alreadyOnGrid = doc.blocks.some((b) => {
+                          if (b.sourceId === tvSourceId) return true;
+                          if (!b.sourceId?.startsWith('tv:') || !nameLower) return false;
+                          const lbl = b.label.trim().toLowerCase();
+                          return lbl === nameLower || lbl.startsWith(`${nameLower} ·`);
+                        });
                         return (
                           <div
                             key={`${item.showId}:${tod}`}
