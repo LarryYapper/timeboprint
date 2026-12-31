@@ -340,6 +340,7 @@ export function createAppServer(opts?: {
           birthdays: tvBirthdayCache.get(date)?.data,
           extraMedia: tvMediaCache.get(date)?.items,
           hasResolvedMedia: tvMediaCache.has(date) || onAirConnected,
+          jellyfinBaseUrl: secrets.onAirServerUrl || secrets.onAirRemoteUrl || undefined,
         });
         sendJson(res, 200, payload, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
         return;
@@ -433,6 +434,7 @@ export function createAppServer(opts?: {
           birthdays: tvBirthdayCache.get(date)?.data,
           extraMedia: tvMediaCache.get(date)?.items,
           hasResolvedMedia: tvMediaCache.has(date) || onAirConnected,
+          jellyfinBaseUrl: secrets.onAirServerUrl || secrets.onAirRemoteUrl || undefined,
         });
         sendJson(res, 200, payload, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
         return;

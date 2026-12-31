@@ -31,6 +31,8 @@ data class TvNowBlock(
     @SerialName("priority") val priority: Int? = null,
     @SerialName("completed") val completed: Boolean = false,
     @SerialName("isBreakOrMeal") val isBreakOrMeal: Boolean = false,
+    @SerialName("playUrl") val playUrl: String? = null,
+    @SerialName("jellyfinItemId") val jellyfinItemId: String? = null,
     @SerialName("elapsedSec") val elapsedSec: Int = 0,
     @SerialName("remainingSec") val remainingSec: Int = 0,
     @SerialName("totalSec") val totalSec: Int = 0,
@@ -55,6 +57,8 @@ data class TvNextBlock(
     @SerialName("priority") val priority: Int? = null,
     @SerialName("completed") val completed: Boolean = false,
     @SerialName("isBreakOrMeal") val isBreakOrMeal: Boolean = false,
+    @SerialName("playUrl") val playUrl: String? = null,
+    @SerialName("jellyfinItemId") val jellyfinItemId: String? = null,
     @SerialName("startsInSec") val startsInSec: Int = 0,
 )
 
@@ -76,6 +80,8 @@ data class TvTimelineBlock(
     @SerialName("priority") val priority: Int? = null,
     @SerialName("completed") val completed: Boolean = false,
     @SerialName("isBreakOrMeal") val isBreakOrMeal: Boolean = false,
+    @SerialName("playUrl") val playUrl: String? = null,
+    @SerialName("jellyfinItemId") val jellyfinItemId: String? = null,
     @SerialName("status") val status: String = "upcoming",
 )
 
@@ -103,7 +109,9 @@ data class TvNowResponse(
     @SerialName("nowSecOfDay") val nowSecOfDay: Int = 0,
     @SerialName("nowMin") val nowMin: Int = 0,
     @SerialName("currentBlock") val currentBlock: TvNowBlock? = null,
+    @SerialName("concurrentBlocks") val concurrentBlocks: List<TvNowBlock> = emptyList(),
     @SerialName("nextBlock") val nextBlock: TvNextBlock? = null,
+    @SerialName("nextConcurrent") val nextConcurrent: List<TvNextBlock> = emptyList(),
     @SerialName("upcomingBlocks") val upcomingBlocks: List<TvNextBlock> = emptyList(),
     @SerialName("allBlocks") val allBlocks: List<TvTimelineBlock> = emptyList(),
     @SerialName("todayMedia") val todayMedia: List<TvMediaItem> = emptyList(),

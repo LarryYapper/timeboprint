@@ -105,9 +105,28 @@ function compareUpcomingBlocks(a: Block, b: Block): number {
   return a.id.localeCompare(b.id);
 }
 
-function toBaseBlockDto(block: Block) {
+function extractJellyfinItemId(block: Pick<Block, 'sourceId' | 'coverUrl'>): string | undefined {
+  const sid = block.sourceId ?? '';
+  const sidMatch = sid.match(/^(?:tv|movie):onair:([A-Za-z0-9-]+)(?::|$)/);
+  if (sidMatch) return sidMatch[1];
+  const cover = block.coverUrl ?? '';
+  const coverMatch = cover.match(/[?&]itemId=([A-Za-z0-9-]+)/);
+  if (coverMatch) return coverMatch[1];
+  return undefined;
+}
+
+function buildJellyfinPlayUrl(jellyfinBaseUrl: string | undefined, itemId: string | undefined): string | undefined {
+  if (!jellyfinBaseUrl || !itemId) return undefined;
+  const clean = jellyfinBaseUrl.trim().replace(/\/+$/, '');
+  if (!clean) return undefined;
+  return `${clean}/web/index.html#!/details?id=${encodeURIComponent(itemId)}`;
+}
+
+function toBaseBlockDto(block: Block, jellyfinBaseUrl?: string) {
   const durationMin = Number((block.endMin - block.startMin).toFixed(2));
   const breakOrMeal = isBreakOrMealBlock(block);
+  const jellyfinItemId = extractJellyfinItemId(block);
+  const playUrl = buildJellyfinPlayUrl(jellyfinBaseUrl, jellyfinItemId);
   return {
     id: block.id,
     label: block.label,
@@ -125,6 +144,8 @@ function toBaseBlockDto(block: Block) {
     ...(block.priority !== undefined ? { priority: block.priority } : {}),
     ...(block.completed ? { completed: true } : {}),
     ...(breakOrMeal ? { isBreakOrMeal: true } : {}),
+    ...(jellyfinItemId ? { jellyfinItemId } : {}),
+    ...(playUrl ? { playUrl } : {}),
   };
 }
 
@@ -132,6 +153,7 @@ export interface TvNowExtras {
   extraMedia?: TvMediaItemDTO[];
   hasResolvedMedia?: boolean;
   birthdays?: TvBirthdaysDTO;
+  jellyfinBaseUrl?: string;
 }
 
 function collectTodayMedia(
@@ -302,7 +324,9 @@ export function buildTvNowState(
     .sort(compareActiveBlocks);
 
   let currentBlock: TvNowBlockDTO | null = null;
+  let concurrentBlocks: TvNowBlockDTO[] = [];
   let inOvernightSleep = false;
+  const jfUrl = extras?.jellyfinBaseUrl;
 
   if (activeCandidates.length > 0) {
     const active = activeCandidates[0];
@@ -317,7 +341,7 @@ export function buildTvNowState(
       const elapsedSec = clamp(preMidnightSec + nowSec, 0, totalSec);
       const remainingSec = clamp(overnightEndSec - nowSec, 0, totalSec);
       currentBlock = {
-        ...toBaseBlockDto(active),
+        ...toBaseBlockDto(active, jfUrl),
         startMin: nightSleep ? nightSleep.startMin : 0,
         endMin: overnightEndMin,
         startTime: nightSleep ? formatMinutesHHMM(nightSleep.startMin) : '00:00',
@@ -334,7 +358,7 @@ export function buildTvNowState(
       const elapsedSec = clamp(nowSec - startSec, 0, totalSec);
       const remainingSec = clamp((SECONDS_PER_DAY - nowSec) + overnightEndSec, 0, totalSec);
       currentBlock = {
-        ...toBaseBlockDto(active),
+        ...toBaseBlockDto(active, jfUrl),
         endMin: overnightEndMin,
         endTime: formatMinutesHHMM(overnightEndMin),
         durationMin: Number((totalSec / 60).toFixed(2)),
@@ -350,13 +374,29 @@ export function buildTvNowState(
       const progress = clamp(elapsedSec / totalSec, 0, 1);
 
       currentBlock = {
-        ...toBaseBlockDto(active),
+        ...toBaseBlockDto(active, jfUrl),
         elapsedSec,
         remainingSec,
         totalSec,
         progress,
       };
     }
+
+    // Any OTHER simultaneously active blocks right now (e.g. Snídaně + Fleabag at the same time)
+    concurrentBlocks = activeCandidates.slice(1).map((other) => {
+      const s = Math.round(other.startMin * 60);
+      const e = Math.round(other.endMin * 60);
+      const tot = Math.max(1, e - s);
+      const el = clamp(nowSec - s, 0, tot);
+      const rem = clamp(e - nowSec, 0, tot);
+      return {
+        ...toBaseBlockDto(other, jfUrl),
+        elapsedSec: el,
+        remainingSec: rem,
+        totalSec: tot,
+        progress: clamp(el / tot, 0, 1),
+      };
+    });
   } else if (hasOvernightSleep && nowSec < overnightEndSec) {
     // Between 00:00 and the start of the morning sleep block (e.g. 00:00–06:00)
     inOvernightSleep = true;
@@ -366,7 +406,7 @@ export function buildTvNowState(
     const elapsedSec = clamp(preMidnightSec + nowSec, 0, totalSec);
     const remainingSec = clamp(overnightEndSec - nowSec, 0, totalSec);
     currentBlock = {
-      ...toBaseBlockDto(sleepTemplate),
+      ...toBaseBlockDto(sleepTemplate, jfUrl),
       id: sleepTemplate.id,
       startMin: nightSleep ? nightSleep.startMin : 0,
       endMin: overnightEndMin,
@@ -380,20 +420,28 @@ export function buildTvNowState(
     };
   }
 
-  const upcomingBlocks: TvNextBlockDTO[] = validBlocks
+  const allUpcomingSorted = validBlocks
     .filter((b) => {
       if (inOvernightSleep && morningSleep && b.id === morningSleep.id) return false;
       return Math.round(b.startMin * 60) > nowSec;
     })
     .sort(compareUpcomingBlocks)
-    .slice(0, UPCOMING_BLOCKS_LIMIT)
     .map((block) => {
       const startSec = Math.round(block.startMin * 60);
       return {
-        ...toBaseBlockDto(block),
+        ...toBaseBlockDto(block, jfUrl),
         startsInSec: Math.max(0, startSec - nowSec),
       };
     });
+
+  const nextBlock = allUpcomingSorted[0] ?? null;
+  const nextConcurrent = nextBlock
+    ? allUpcomingSorted.slice(1).filter((b) => b.startMin === nextBlock.startMin)
+    : [];
+  const nextConcurrentIds = new Set(nextConcurrent.map((b) => b.id));
+  const upcomingBlocks: TvNextBlockDTO[] = allUpcomingSorted
+    .filter((b) => !nextConcurrentIds.has(b.id))
+    .slice(0, UPCOMING_BLOCKS_LIMIT);
 
   const allBlocks: TvTimelineBlockDTO[] = [...validBlocks]
     .sort(compareUpcomingBlocks)
@@ -409,12 +457,11 @@ export function buildTvNowState(
               ? 'current'
               : 'upcoming';
       return {
-        ...toBaseBlockDto(block),
+        ...toBaseBlockDto(block, jfUrl),
         status,
       };
     });
 
-  const nextBlock = upcomingBlocks[0] ?? null;
   const todayMedia = collectTodayMedia(doc, settings, extras?.extraMedia, extras?.hasResolvedMedia);
   const birthdays: TvBirthdaysDTO = {
     today: extras?.birthdays?.today ?? [],
@@ -430,7 +477,9 @@ export function buildTvNowState(
     nowSecOfDay: nowSec,
     nowMin,
     currentBlock,
+    concurrentBlocks,
     nextBlock,
+    nextConcurrent,
     upcomingBlocks,
     allBlocks,
     todayMedia,

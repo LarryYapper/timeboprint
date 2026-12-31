@@ -193,6 +193,10 @@ class MainActivity : ComponentActivity() {
                             state = state,
                             onRefreshNow = { viewModel.refreshTvNow(allowFailover = true) },
                             onPerformTvAction = { action, blockId -> viewModel.performTvAction(action, blockId) },
+                            onPlayMedia = { blockId, playUrl, itemId ->
+                                viewModel.performTvAction("start_early", blockId)
+                                launchMediaClient(playUrl, itemId)
+                            },
                             onToggleKeepScreenOn = viewModel::setKeepScreenOn,
                             onChangeDimMode = viewModel::setDimMode,
                             onChangeSecondsDisplayMode = viewModel::setSecondsDisplayMode,
@@ -233,6 +237,44 @@ class MainActivity : ComponentActivity() {
         if (isTvDevice && viewModel.uiState.value.activeUrl.isNotBlank()) {
             viewModel.refreshTvNow(allowFailover = true)
         }
+    }
+
+    private fun launchMediaClient(playUrl: String?, jellyfinItemId: String?) {
+        val pm = packageManager
+        // Prefer installed TV Jellyfin clients (Wholphin / Jellyfin Android TV / Findroid / Jellyfin Mobile)
+        val candidatePackages = listOf(
+            "com.github.damontecres.wholphin",
+            "org.jellyfin.androidtv",
+            "dev.jdtech.jellyfin",
+            "org.jellyfin.mobile",
+        )
+        for (pkg in candidatePackages) {
+            val launchIntent = pm.getLeanbackLaunchIntentForPackage(pkg)
+                ?: pm.getLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!jellyfinItemId.isNullOrBlank()) {
+                    launchIntent.putExtra("itemId", jellyfinItemId)
+                }
+                if (runCatching { startActivity(launchIntent) }.isSuccess) {
+                    return
+                }
+            }
+        }
+        // Fallback: open Jellyfin web details URL
+        if (!playUrl.isNullOrBlank()) {
+            val viewIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(playUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { startActivity(viewIntent) }.isSuccess) {
+                return
+            }
+        }
+        Toast.makeText(
+            this,
+            "No Jellyfin / Wholphin app found to play this item.",
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     private fun installDownloadedApk(apkFile: File) {

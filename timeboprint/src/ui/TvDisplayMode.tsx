@@ -115,6 +115,15 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
   const onAirByDate = usePlanner((s) => s.onAirByDate);
   const birthdays = usePlanner((s) => s.birthdays);
   const upcomingBirthdays = usePlanner((s) => s.upcomingBirthdays);
+  const moveBlock = usePlanner((s) => s.move);
+
+  const alignMediaBlockToNow = (blockId: string, durationMin: number) => {
+    const cur = new Date();
+    const curMin = cur.getHours() * 60 + cur.getMinutes();
+    const snapped = Math.round(curMin / 7.5) * 7.5;
+    const dur = Math.max(7.5, durationMin);
+    moveBlock(blockId, { startMin: Math.min(snapped, 1440 - dur) });
+  };
 
   const [now, setNow] = useState(() => new Date());
   const [prefs, setPrefs] = useState<TvDisplayPrefs>(() => loadPrefs());
@@ -270,14 +279,17 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
       extraMedia,
       hasResolvedMedia: Boolean(onAir) || Boolean(secretsStatus.onAirConnected),
       birthdays: { today: bdayToday, tomorrow: bdayTomorrow },
+      jellyfinBaseUrl: secretsStatus.onAirServerUrl || secretsStatus.onAirRemoteUrl || undefined,
     });
-  }, [doc, settings, nowSecOfDay, now, onAirByDate, secretsStatus.onAirConnected, birthdays, upcomingBirthdays]);
+  }, [doc, settings, nowSecOfDay, now, onAirByDate, secretsStatus.onAirConnected, secretsStatus.onAirServerUrl, secretsStatus.onAirRemoteUrl, birthdays, upcomingBirthdays]);
 
   if (!doc || !tvState) return null;
 
   const isDimmed = isDimmedAt(prefs.dimMode, now.getHours());
   const current = tvState.currentBlock;
+  const concurrentNow = tvState.concurrentBlocks ?? [];
   const next = tvState.nextBlock;
+  const nextConcurrent = tvState.nextConcurrent ?? [];
   const upcomingAfterNext = next
     ? tvState.upcomingBlocks.filter((b) => !(b.id === next.id && b.startMin === next.startMin))
     : tvState.upcomingBlocks;
@@ -465,6 +477,30 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
 
                   <h1 className="tv-mode__title">{current.label}</h1>
 
+                  {(concurrentNow.length > 0 || current.playUrl) && (
+                    <div className="tv-mode__inline-row">
+                      {concurrentNow.map((other) => (
+                        <span key={other.id} className="tv-mode__concurrent-pill">
+                          <span className="tv-mode__dot" style={{ background: other.color }} />
+                          <span>
+                            {isCzech ? 'Zároveň:' : 'Also now:'} {other.label} ({other.startTime}–{other.endTime})
+                          </span>
+                        </span>
+                      ))}
+                      {current.playUrl && (
+                        <a
+                          href={current.playUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="tv-mode__play-btn"
+                          onClick={() => alignMediaBlockToNow(current.id, current.durationMin)}
+                        >
+                          ▶ {isCzech ? 'Přehrát' : 'Play'}
+                        </a>
+                      )}
+                    </div>
+                  )}
+
                   <div className={`tv-mode__countdown${isFinalThreeMinutes ? ' tv-mode__countdown--urgent' : ''}`}>
                     {formatDisplayCountdown(tvState.remainingSec, prefs.secondsMode)}
                   </div>
@@ -552,9 +588,37 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
                 <>
                   <div className="tv-mode__next-stripe" style={{ background: next.color }} />
                   <div className="tv-mode__next-body">
-                    <div className="tv-mode__next-eyebrow">{isCzech ? 'DALŠÍ' : 'UP NEXT'}</div>
+                    <div className="tv-mode__next-head">
+                      <div className="tv-mode__next-eyebrow">
+                        {isCzech ? 'DALŠÍ' : 'UP NEXT'}
+                        {nextConcurrent.length > 0 && (
+                          <span className="tv-mode__next-also">
+                            {' '}· {isCzech ? 'ZÁROVEŇ' : 'TOGETHER'}
+                          </span>
+                        )}
+                      </div>
+                      {next.playUrl && (
+                        <a
+                          href={next.playUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="tv-mode__play-btn tv-mode__play-btn--sm"
+                          onClick={() => alignMediaBlockToNow(next.id, next.durationMin)}
+                        >
+                          ▶ {isCzech ? 'Přehrát' : 'Play'}
+                        </a>
+                      )}
+                    </div>
                     <div className="tv-mode__next-row">
-                      <span className="tv-mode__next-title">{next.label}</span>
+                      <span className="tv-mode__next-title">
+                        {next.label}
+                        {nextConcurrent.length > 0 && (
+                          <span className="tv-mode__next-concurrent">
+                            {' + '}
+                            {nextConcurrent.map((c) => c.label).join(' + ')}
+                          </span>
+                        )}
+                      </span>
                       <span className="tv-mode__next-dur">{formatDurationMin(next.durationMin)}</span>
                     </div>
                   </div>

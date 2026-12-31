@@ -269,6 +269,52 @@ function scheduleDaySave(doc: DayDoc): void {
   );
 }
 
+function insertBlockSplittingWork(doc: DayDoc, breakBlock: Block): DayDoc {
+  const bStart = breakBlock.startMin;
+  const bEnd = breakBlock.endMin;
+  const nextBlocks: Block[] = [];
+
+  for (const existing of doc.blocks) {
+    // Only split/trim non-skeleton work blocks that overlap the break/snack slot
+    const overlaps = existing.source !== 'skeleton' && existing.startMin < bEnd && existing.endMin > bStart;
+    if (!overlaps) {
+      nextBlocks.push(existing);
+      continue;
+    }
+
+    if (existing.startMin < bStart && existing.endMin > bEnd) {
+      // Split cleanly into [existing.startMin, bStart] + [bEnd, existing.endMin]
+      nextBlocks.push({ ...existing, endMin: bStart });
+      nextBlocks.push(
+        createBlock({
+          label: existing.label,
+          startMin: bEnd,
+          endMin: existing.endMin,
+          color: existing.color,
+          source: 'manual',
+          ...(existing.projectId ? { projectId: existing.projectId } : {}),
+          ...(existing.projectName ? { projectName: existing.projectName } : {}),
+          ...(existing.projectColor ? { projectColor: existing.projectColor } : {}),
+          ...(existing.priority !== undefined ? { priority: existing.priority } : {}),
+          ...(existing.coverUrl ? { coverUrl: existing.coverUrl } : {}),
+          ...(existing.lockColor ? { lockColor: true } : {}),
+        }),
+      );
+    } else if (existing.startMin < bStart && existing.endMin <= bEnd) {
+      // Trim tail
+      nextBlocks.push({ ...existing, endMin: bStart });
+    } else if (existing.startMin >= bStart && existing.endMin > bEnd) {
+      // Trim head
+      nextBlocks.push({ ...existing, startMin: bEnd });
+    } else {
+      // Completely covered by the break; keep as-is to avoid accidental deletion
+      nextBlocks.push(existing);
+    }
+  }
+
+  return addBlock({ ...doc, blocks: nextBlocks }, breakBlock);
+}
+
 function commitDoc(
   set: (partial: Partial<PlannerState>) => void,
   doc: DayDoc,
@@ -978,7 +1024,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
         color: fix.fixKind === 'snack' ? CATEGORY.meal : CATEGORY.relax,
         source: 'manual',
       });
-      commitDoc(set, addBlock(doc, block), settings);
+      commitDoc(set, insertBlockSplittingWork(doc, block), settings);
       set({ selectedId: null, hoveredWellbeingIssueId: null });
     },
 
@@ -1033,7 +1079,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
           color: nextIssue.fixKind === 'snack' ? CATEGORY.meal : CATEGORY.relax,
           source: 'manual',
         });
-        curDoc = addBlock(curDoc, block);
+        curDoc = insertBlockSplittingWork(curDoc, block);
       }
 
       if (curDoc !== doc) {
