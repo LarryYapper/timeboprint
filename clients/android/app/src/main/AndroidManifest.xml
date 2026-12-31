@@ -22,16 +22,27 @@
         android:name="android.hardware.camera.autofocus"
         android:required="false" />
 
-    <!-- Android 11+ package visibility for Todoist, Jellyfin/Wholphin media clients & external links -->
+    <!-- Android 11+ package visibility for Todoist, Wholphin, On Air, direct-stream video players & external links -->
     <queries>
         <package android:name="com.todoist" />
-        <package android:name="org.jellyfin.androidtv" />
-        <package android:name="org.jellyfin.mobile" />
         <package android:name="com.github.damontecres.wholphin" />
-        <package android:name="dev.jdtech.jellyfin" />
+        <package android:name="com.github.damontecres.wholphin.debug" />
+        <package android:name="dev.onair" />
+        <package android:name="is.xyz.mpv" />
+        <package android:name="org.videolan.vlc" />
+        <package android:name="org.courville.nova" />
+        <package android:name="com.brouken.player" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="todoist" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="wholphin" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="onair" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -40,6 +51,10 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="http" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
         </intent>
     </queries>
 

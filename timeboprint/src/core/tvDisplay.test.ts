@@ -355,9 +355,18 @@ describe('core/tvDisplay', () => {
     // At 08:40 -> nextBlock is Fleabag (non-skeleton) and nextConcurrent has Snídaně; upcomingBlocks excludes Snídaně
     const before = buildTvNowState(doc, DEFAULT_SETTINGS, 8 * 3600 + 40 * 60, ISO, {
       jellyfinBaseUrl: 'http://192.168.1.10:8096',
+      jellyfinServerId: 'srv-99',
+      jellyfinUserId: 'usr-7',
+      playbackMetaByKey: {
+        abc12345: { playableItemId: 'ep-playable-01', playbackPositionMs: 45000 },
+      },
     });
     expect(before.nextBlock?.id).toBe('fb');
-    expect(before.nextBlock?.playUrl).toBe('http://192.168.1.10:8096/web/index.html#!/details?id=abc12345');
+    expect(before.nextBlock?.jellyfinItemId).toBe('ep-playable-01');
+    expect(before.nextBlock?.jellyfinServerId).toBe('srv-99');
+    expect(before.nextBlock?.jellyfinUserId).toBe('usr-7');
+    expect(before.nextBlock?.playbackPositionMs).toBe(45000);
+    expect(before.nextBlock?.playUrl).toBe('http://192.168.1.10:8096/web/index.html#!/details?id=ep-playable-01');
     expect(before.nextConcurrent.map((b) => b.id)).toEqual(['bf']);
     expect(before.upcomingBlocks.map((b) => b.id)).toEqual(['fb', 'work']);
 

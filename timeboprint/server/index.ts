@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addDaysISO, posterUrlForPath, todayISOInZone, zonedParts } from '../shared/date.ts';
-import { applyTvActionToDay, buildTvNowState, parseTvNowSecOfDay, type TvBlockActionKind } from '../shared/tvDisplay.ts';
+import { applyTvActionToDay, buildTvNowState, parseTvNowSecOfDay, type TvBlockActionKind, type TvPlaybackMeta } from '../shared/tvDisplay.ts';
 import type { BootstrapResponse, DayDoc, Settings, TvBirthdaysDTO, TvMediaItemDTO } from '../shared/types.ts';
 import {
   buildNetworkInfo,
@@ -27,6 +27,7 @@ import { fetchGoogleCalendarDay, listGoogleCalendars } from './googleCalendar.ts
 import {
   authenticateOnAir,
   clearOnAirEndpointCache,
+  fetchJellyfinServerId,
   fetchOnAirDay,
   normalizeOptionalServerUrl,
   OnAirError,
@@ -156,8 +157,37 @@ export function createAppServer(opts?: {
   const TV_MEDIA_TTL_MS = 15 * 60_000;
   const tvBirthdayCache = new Map<string, { data: TvBirthdaysDTO; fetchedAt: number }>();
   const tvMediaCache = new Map<string, { items: TvMediaItemDTO[]; fetchedAt: number }>();
+  const tvPlaybackMetaCache = new Map<string, Record<string, TvPlaybackMeta>>();
+  let cachedJellyfinServerId: string | undefined;
   const tvWarmInFlight = new Set<string>();
   const tvEventClients = new Set<http.ServerResponse>();
+
+  function cacheOnAirPlaybackMeta(date: string, result: { shows?: Array<{ showId: string; playableItemId?: string; seriesId?: string; playbackPositionMs?: number; isExternal?: boolean; externalUrl?: string }>; movies?: Array<{ onAirItemId?: string; playbackPositionMs?: number; isExternal?: boolean; externalUrl?: string }> }) {
+    const map: Record<string, TvPlaybackMeta> = { ...(tvPlaybackMetaCache.get(date) ?? {}) };
+    for (const s of result.shows ?? []) {
+      const meta: TvPlaybackMeta = {
+        playableItemId: s.playableItemId,
+        playbackPositionMs: s.playbackPositionMs,
+        isExternal: s.isExternal,
+        externalUrl: s.externalUrl,
+      };
+      const rawKey = s.showId.replace(/^onair:/, '');
+      if (rawKey) map[rawKey] = meta;
+      if (s.seriesId) map[s.seriesId] = meta;
+      if (s.playableItemId) map[s.playableItemId] = meta;
+    }
+    for (const m of result.movies ?? []) {
+      if (m.onAirItemId) {
+        map[m.onAirItemId] = {
+          playableItemId: m.onAirItemId,
+          playbackPositionMs: m.playbackPositionMs,
+          isExternal: m.isExternal,
+          externalUrl: m.externalUrl,
+        };
+      }
+    }
+    tvPlaybackMetaCache.set(date, map);
+  }
 
   function broadcastTvEvent(event: 'schedule-changed' | 'app-update', payload: Record<string, unknown> = {}) {
     if (tvEventClients.size === 0) return;
@@ -216,12 +246,13 @@ export function createAppServer(opts?: {
         }
         if (needMedia && (secrets.onAirServerUrl || secrets.onAirRemoteUrl) && secrets.onAirAccessToken) {
           try {
-            const onAir = await fetchOnAirDay(
-              { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl },
-              secrets.onAirAccessToken,
-              date,
-              new Date().getTimezoneOffset(),
-            );
+            const ep = { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl };
+            const [onAir, serverId] = await Promise.all([
+              fetchOnAirDay(ep, secrets.onAirAccessToken, date, new Date().getTimezoneOffset()),
+              fetchJellyfinServerId(ep),
+            ]);
+            if (serverId) cachedJellyfinServerId = serverId;
+            cacheOnAirPlaybackMeta(date, onAir);
             const media: TvMediaItemDTO[] = [];
             for (const s of onAir.shows ?? []) {
               if (s.posterUrl) {
@@ -341,6 +372,9 @@ export function createAppServer(opts?: {
           extraMedia: tvMediaCache.get(date)?.items,
           hasResolvedMedia: tvMediaCache.has(date) || onAirConnected,
           jellyfinBaseUrl: secrets.onAirServerUrl || secrets.onAirRemoteUrl || undefined,
+          jellyfinServerId: cachedJellyfinServerId,
+          jellyfinUserId: secrets.onAirUserId || undefined,
+          playbackMetaByKey: tvPlaybackMetaCache.get(date),
         });
         sendJson(res, 200, payload, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
         return;
@@ -435,6 +469,9 @@ export function createAppServer(opts?: {
           extraMedia: tvMediaCache.get(date)?.items,
           hasResolvedMedia: tvMediaCache.has(date) || onAirConnected,
           jellyfinBaseUrl: secrets.onAirServerUrl || secrets.onAirRemoteUrl || undefined,
+          jellyfinServerId: cachedJellyfinServerId,
+          jellyfinUserId: secrets.onAirUserId || undefined,
+          playbackMetaByKey: tvPlaybackMetaCache.get(date),
         });
         sendJson(res, 200, payload, { ...CORS_GET_HEADERS, 'Cache-Control': 'no-store' });
         return;
@@ -902,12 +939,13 @@ export function createAppServer(opts?: {
         const date = url.searchParams.get('date') || todayISOInZone();
         const tzRaw = Number(url.searchParams.get('tzOffset'));
         const tzOffset = Number.isFinite(tzRaw) ? tzRaw : 0;
-        const result = await fetchOnAirDay(
-          { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl },
-          secrets.onAirAccessToken,
-          date,
-          tzOffset,
-        );
+        const ep = { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl };
+        const [result, serverId] = await Promise.all([
+          fetchOnAirDay(ep, secrets.onAirAccessToken, date, tzOffset),
+          cachedJellyfinServerId ? Promise.resolve(cachedJellyfinServerId) : fetchJellyfinServerId(ep),
+        ]);
+        if (serverId) cachedJellyfinServerId = serverId;
+        cacheOnAirPlaybackMeta(date, result);
         const media: TvMediaItemDTO[] = [];
         for (const s of result.shows ?? []) {
           if (s.posterUrl) {

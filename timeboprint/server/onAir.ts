@@ -272,6 +272,34 @@ interface RawOnAirItem {
   isCompleted?: boolean;
   isAvailableInLibrary?: boolean;
   airDateLabel?: string | null;
+  playbackPositionTicks?: number | null;
+  isExternal?: boolean;
+  externalUrl?: string | null;
+  externalPosterUrl?: string | null;
+}
+
+const serverIdCache = new Map<string, { id: string; expiresAt: number }>();
+
+export async function fetchJellyfinServerId(endpoints: OnAirEndpoints | string): Promise<string | undefined> {
+  const ep: OnAirEndpoints = typeof endpoints === 'string' ? { serverUrl: endpoints } : endpoints;
+  const cacheKey = `${ep.serverUrl ?? ''}|${ep.remoteUrl ?? ''}`;
+  const cached = serverIdCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.id;
+
+  try {
+    const { res } = await fetchFromOnAir(ep, '/System/Info/Public', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return undefined;
+    const info = (await res.json()) as { Id?: string };
+    const id = typeof info.Id === 'string' ? info.Id.trim() : '';
+    if (!id) return undefined;
+    serverIdCache.set(cacheKey, { id, expiresAt: Date.now() + 60 * 60_000 });
+    return id;
+  } catch {
+    return undefined;
+  }
 }
 
 interface RawOnAirDayPlan {
@@ -346,28 +374,42 @@ export async function fetchOnAirDay(
         typeof item.runtimeMinutes === 'number' && Number.isFinite(item.runtimeMinutes) && item.runtimeMinutes > 0
           ? Math.round(item.runtimeMinutes)
           : 110;
+      const posMs =
+        typeof item.playbackPositionTicks === 'number' && item.playbackPositionTicks > 0
+          ? Math.floor(item.playbackPositionTicks / 10_000)
+          : 0;
+      const extUrl = item.externalUrl?.trim() || undefined;
       movies.push({
         id,
         tmdbId: 0,
         title,
         posterPath: null,
-        posterUrl,
+        posterUrl: posterUrl || item.externalPosterUrl || null,
         runtimeMin,
         onAirItemId: item.itemId,
+        ...(posMs > 0 ? { playbackPositionMs: posMs } : {}),
+        ...(item.isExternal ? { isExternal: true } : {}),
+        ...(extUrl ? { externalUrl: extUrl } : {}),
       });
     } else if (kind === 'episode') {
       const seriesKey = item.seriesId || item.itemId || title;
       const showId = `onair:${seriesKey}`;
+      const playableItemId = (item.episodeId || item.itemId || '').trim() || undefined;
       const runtimeMin =
         typeof item.runtimeMinutes === 'number' && Number.isFinite(item.runtimeMinutes) && item.runtimeMinutes > 0
           ? Math.round(item.runtimeMinutes)
           : 45;
+      const posMs =
+        typeof item.playbackPositionTicks === 'number' && item.playbackPositionTicks > 0
+          ? Math.floor(item.playbackPositionTicks / 10_000)
+          : 0;
+      const extUrl = item.externalUrl?.trim() || undefined;
       const mode = (item.showMode ?? '').toLowerCase() === 'airing' ? 'airing' : 'library';
       shows.push({
         showId,
         tmdbId: 0,
         name: title,
-        posterUrl,
+        posterUrl: posterUrl || item.externalPosterUrl || null,
         runtimeMin,
         mode,
         preferredTimeOfDay: normalizeDayPart(item.dayPart),
@@ -375,6 +417,11 @@ export async function fetchOnAirDay(
         ...(item.episodeCode ? { episodeCode: item.episodeCode } : {}),
         ...(item.subtitle ? { episodeName: item.subtitle } : {}),
         ...(item.airDateLabel ? { airDate: item.airDateLabel } : {}),
+        ...(playableItemId ? { playableItemId } : {}),
+        ...(item.seriesId ? { seriesId: item.seriesId } : {}),
+        ...(posMs > 0 ? { playbackPositionMs: posMs } : {}),
+        ...(item.isExternal ? { isExternal: true } : {}),
+        ...(extUrl ? { externalUrl: extUrl } : {}),
       });
     }
   }

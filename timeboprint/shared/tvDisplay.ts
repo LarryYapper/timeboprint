@@ -122,11 +122,34 @@ function buildJellyfinPlayUrl(jellyfinBaseUrl: string | undefined, itemId: strin
   return `${clean}/web/index.html#!/details?id=${encodeURIComponent(itemId)}`;
 }
 
-function toBaseBlockDto(block: Block, jellyfinBaseUrl?: string) {
+export interface TvPlaybackMeta {
+  playableItemId?: string;
+  playbackPositionMs?: number;
+  isExternal?: boolean;
+  externalUrl?: string;
+}
+
+export interface TvNowExtras {
+  extraMedia?: TvMediaItemDTO[];
+  hasResolvedMedia?: boolean;
+  birthdays?: TvBirthdaysDTO;
+  jellyfinBaseUrl?: string;
+  jellyfinServerId?: string;
+  jellyfinUserId?: string;
+  playbackMetaByKey?: Record<string, TvPlaybackMeta>;
+}
+
+function toBaseBlockDto(block: Block, extras?: TvNowExtras) {
   const durationMin = Number((block.endMin - block.startMin).toFixed(2));
   const breakOrMeal = isBreakOrMealBlock(block);
-  const jellyfinItemId = extractJellyfinItemId(block);
-  const playUrl = buildJellyfinPlayUrl(jellyfinBaseUrl, jellyfinItemId);
+  const rawId = extractJellyfinItemId(block);
+  const meta = rawId ? extras?.playbackMetaByKey?.[rawId] : undefined;
+  const isExternal = Boolean(meta?.isExternal);
+  const externalUrl = meta?.externalUrl;
+  const jellyfinItemId = isExternal ? undefined : (meta?.playableItemId || rawId);
+  const playUrl = isExternal
+    ? externalUrl
+    : buildJellyfinPlayUrl(extras?.jellyfinBaseUrl, jellyfinItemId);
   return {
     id: block.id,
     label: block.label,
@@ -145,15 +168,13 @@ function toBaseBlockDto(block: Block, jellyfinBaseUrl?: string) {
     ...(block.completed ? { completed: true } : {}),
     ...(breakOrMeal ? { isBreakOrMeal: true } : {}),
     ...(jellyfinItemId ? { jellyfinItemId } : {}),
+    ...(jellyfinItemId && extras?.jellyfinServerId ? { jellyfinServerId: extras.jellyfinServerId } : {}),
+    ...(jellyfinItemId && extras?.jellyfinUserId ? { jellyfinUserId: extras.jellyfinUserId } : {}),
+    ...(meta?.playbackPositionMs && meta.playbackPositionMs > 0 ? { playbackPositionMs: meta.playbackPositionMs } : {}),
+    ...(isExternal ? { isExternal: true } : {}),
+    ...(externalUrl ? { externalUrl } : {}),
     ...(playUrl ? { playUrl } : {}),
   };
-}
-
-export interface TvNowExtras {
-  extraMedia?: TvMediaItemDTO[];
-  hasResolvedMedia?: boolean;
-  birthdays?: TvBirthdaysDTO;
-  jellyfinBaseUrl?: string;
 }
 
 function collectTodayMedia(
@@ -326,7 +347,6 @@ export function buildTvNowState(
   let currentBlock: TvNowBlockDTO | null = null;
   let concurrentBlocks: TvNowBlockDTO[] = [];
   let inOvernightSleep = false;
-  const jfUrl = extras?.jellyfinBaseUrl;
 
   if (activeCandidates.length > 0) {
     const active = activeCandidates[0];
@@ -341,7 +361,7 @@ export function buildTvNowState(
       const elapsedSec = clamp(preMidnightSec + nowSec, 0, totalSec);
       const remainingSec = clamp(overnightEndSec - nowSec, 0, totalSec);
       currentBlock = {
-        ...toBaseBlockDto(active, jfUrl),
+        ...toBaseBlockDto(active, extras),
         startMin: nightSleep ? nightSleep.startMin : 0,
         endMin: overnightEndMin,
         startTime: nightSleep ? formatMinutesHHMM(nightSleep.startMin) : '00:00',
@@ -358,7 +378,7 @@ export function buildTvNowState(
       const elapsedSec = clamp(nowSec - startSec, 0, totalSec);
       const remainingSec = clamp((SECONDS_PER_DAY - nowSec) + overnightEndSec, 0, totalSec);
       currentBlock = {
-        ...toBaseBlockDto(active, jfUrl),
+        ...toBaseBlockDto(active, extras),
         endMin: overnightEndMin,
         endTime: formatMinutesHHMM(overnightEndMin),
         durationMin: Number((totalSec / 60).toFixed(2)),
@@ -374,7 +394,7 @@ export function buildTvNowState(
       const progress = clamp(elapsedSec / totalSec, 0, 1);
 
       currentBlock = {
-        ...toBaseBlockDto(active, jfUrl),
+        ...toBaseBlockDto(active, extras),
         elapsedSec,
         remainingSec,
         totalSec,
@@ -390,7 +410,7 @@ export function buildTvNowState(
       const el = clamp(nowSec - s, 0, tot);
       const rem = clamp(e - nowSec, 0, tot);
       return {
-        ...toBaseBlockDto(other, jfUrl),
+        ...toBaseBlockDto(other, extras),
         elapsedSec: el,
         remainingSec: rem,
         totalSec: tot,
@@ -406,7 +426,7 @@ export function buildTvNowState(
     const elapsedSec = clamp(preMidnightSec + nowSec, 0, totalSec);
     const remainingSec = clamp(overnightEndSec - nowSec, 0, totalSec);
     currentBlock = {
-      ...toBaseBlockDto(sleepTemplate, jfUrl),
+      ...toBaseBlockDto(sleepTemplate, extras),
       id: sleepTemplate.id,
       startMin: nightSleep ? nightSleep.startMin : 0,
       endMin: overnightEndMin,
@@ -429,7 +449,7 @@ export function buildTvNowState(
     .map((block) => {
       const startSec = Math.round(block.startMin * 60);
       return {
-        ...toBaseBlockDto(block, jfUrl),
+        ...toBaseBlockDto(block, extras),
         startsInSec: Math.max(0, startSec - nowSec),
       };
     });
@@ -457,7 +477,7 @@ export function buildTvNowState(
               ? 'current'
               : 'upcoming';
       return {
-        ...toBaseBlockDto(block, jfUrl),
+        ...toBaseBlockDto(block, extras),
         status,
       };
     });

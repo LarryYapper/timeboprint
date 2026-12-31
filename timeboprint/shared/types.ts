@@ -109,6 +109,12 @@ export interface DayTvShowItem {
   episodeCode?: string;
   episodeName?: string;
   airDate?: string;
+  /** Playable Jellyfin episode GUID (never seriesId) when sourced from On Air */
+  playableItemId?: string;
+  seriesId?: string;
+  playbackPositionMs?: number;
+  isExternal?: boolean;
+  externalUrl?: string;
 }
 
 export interface TvDayResponse {
@@ -183,6 +189,9 @@ export interface DayMovieItem {
   runtimeMin: number;
   releaseYear?: string | null;
   onAirItemId?: string;
+  playbackPositionMs?: number;
+  isExternal?: boolean;
+  externalUrl?: string;
 }
 
 export interface OnAirDayResponse {
@@ -355,6 +364,11 @@ export interface TvNowBlockDTO {
   isBreakOrMeal?: boolean;
   playUrl?: string;
   jellyfinItemId?: string;
+  jellyfinServerId?: string;
+  jellyfinUserId?: string;
+  playbackPositionMs?: number;
+  isExternal?: boolean;
+  externalUrl?: string;
   elapsedSec: number;
   remainingSec: number;
   totalSec: number;
@@ -380,6 +394,11 @@ export interface TvNextBlockDTO {
   isBreakOrMeal?: boolean;
   playUrl?: string;
   jellyfinItemId?: string;
+  jellyfinServerId?: string;
+  jellyfinUserId?: string;
+  playbackPositionMs?: number;
+  isExternal?: boolean;
+  externalUrl?: string;
   startsInSec: number;
 }
 
