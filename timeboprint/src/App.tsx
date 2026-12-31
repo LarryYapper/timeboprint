@@ -25,6 +25,7 @@ export default function App() {
   const remove = usePlanner((s) => s.remove);
   const undoLastDelete = usePlanner((s) => s.undoLastDelete);
   const openDate = usePlanner((s) => s.openDate);
+  const refreshCurrentDayFromServer = usePlanner((s) => s.refreshCurrentDayFromServer);
   const lastLocalDateRef = useRef(todayISOInZone());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -103,7 +104,10 @@ export default function App() {
       }
     };
     const onVisibility = () => {
-      if (document.visibilityState === 'visible') checkRollover();
+      if (document.visibilityState === 'visible') {
+        checkRollover();
+        void refreshCurrentDayFromServer({ force: true });
+      }
     };
     window.addEventListener('focus', checkRollover);
     document.addEventListener('visibilitychange', onVisibility);
@@ -113,7 +117,21 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(timer);
     };
-  }, [openDate]);
+  }, [openDate, refreshCurrentDayFromServer]);
+
+  // Live two-way sync across Desktop, Mobile, and Android TV via SSE `/api/tv/events`
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    const es = new EventSource('/api/tv/events');
+    const onScheduleChanged = () => {
+      void refreshCurrentDayFromServer();
+    };
+    es.addEventListener('schedule-changed', onScheduleChanged);
+    return () => {
+      es.removeEventListener('schedule-changed', onScheduleChanged);
+      es.close();
+    };
+  }, [refreshCurrentDayFromServer]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {

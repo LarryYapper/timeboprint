@@ -121,6 +121,36 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
   const [isFullscreen, setIsFullscreen] = useState(
     () => typeof document !== 'undefined' && Boolean(document.fullscreenElement),
   );
+  const [isLandscapeLocked, setIsLandscapeLocked] = useState(false);
+
+  const setDeviceOrientation = (mode: 'landscape' | 'portrait' | 'auto') => {
+    const bridge = (window as Window & {
+      timeboAndroid?: { setOrientation?: (m: string) => void };
+    }).timeboAndroid;
+    if (bridge?.setOrientation) {
+      bridge.setOrientation(mode);
+      return;
+    }
+    const orientation = (screen as Screen & {
+      orientation?: { lock?: (m: string) => Promise<void>; unlock?: () => void };
+    }).orientation;
+    if (mode === 'auto') {
+      try {
+        orientation?.unlock?.();
+      } catch {
+        // ignore
+      }
+    } else if (orientation?.lock) {
+      void orientation.lock(mode).catch(() => {});
+    }
+  };
+
+  // Restore automatic orientation when leaving TV Display Mode
+  useEffect(() => {
+    return () => {
+      setDeviceOrientation('auto');
+    };
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1_000);
@@ -278,6 +308,10 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
 
   const canFullscreen =
     typeof document !== 'undefined' && Boolean(document.documentElement?.requestFullscreen);
+  const canRotate =
+    typeof window !== 'undefined'
+    && (Boolean((window as Window & { timeboAndroid?: { setOrientation?: (m: string) => void } }).timeboAndroid?.setOrientation)
+      || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches));
 
   const todayBirthdays = tvState.birthdays.today;
   const tomorrowBirthdays = tvState.birthdays.tomorrow;
@@ -340,6 +374,20 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
               >
                 {dimBadge}
               </button>
+              {canRotate && (
+                <button
+                  type="button"
+                  className={`tv-mode__ctrl${isLandscapeLocked ? ' is-on' : ''}`}
+                  onClick={() => {
+                    const next = !isLandscapeLocked;
+                    setIsLandscapeLocked(next);
+                    setDeviceOrientation(next ? 'landscape' : 'auto');
+                  }}
+                  title={isCzech ? 'Otočit obrazovku' : 'Rotate screen'}
+                >
+                  ↻ {isLandscapeLocked ? (isCzech ? 'Na výšku' : 'Portrait') : (isCzech ? 'Na šířku' : 'Landscape')}
+                </button>
+              )}
               {canFullscreen && (
                 <button
                   type="button"

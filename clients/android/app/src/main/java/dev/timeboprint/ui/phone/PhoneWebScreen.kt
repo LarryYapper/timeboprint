@@ -1,7 +1,11 @@
 package dev.timeboprint.ui.phone
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,6 +99,8 @@ fun PhoneWebScreen(
     val latestOnCheckUpdates by rememberUpdatedState(onCheckUpdates)
     val latestOnDownloadUpdate by rememberUpdatedState(onDownloadUpdate)
     val latestHasUpdate by rememberUpdatedState(state.availableUpdate != null)
+    val hostContext = LocalContext.current
+    val hostActivity = remember(hostContext) { hostContext.findActivity() }
 
     BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
@@ -100,6 +108,7 @@ fun PhoneWebScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            hostActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             webViewRef?.stopLoading()
             webViewRef?.destroy()
             webViewRef = null
@@ -112,7 +121,8 @@ fun PhoneWebScreen(
             .fillMaxSize()
             .background(TimeboColors.Obsidian)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
         // Offline / Local<->Remote automatic failover banner (36dp terracotta bar only when offline/reconnecting)
         AnimatedVisibility(visible = state.isOffline || state.isReconnecting) {
@@ -224,6 +234,18 @@ fun PhoneWebScreen(
                                             latestOnDownloadUpdate()
                                         } else {
                                             latestOnCheckUpdates()
+                                        }
+                                    }
+                                }
+
+                                @JavascriptInterface
+                                fun setOrientation(mode: String) {
+                                    post {
+                                        val act = hostActivity ?: return@post
+                                        act.requestedOrientation = when (mode.lowercase()) {
+                                            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                                         }
                                     }
                                 }
@@ -383,6 +405,12 @@ fun PhoneWebScreen(
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun launchExternalUri(context: android.content.Context, uri: Uri) {
