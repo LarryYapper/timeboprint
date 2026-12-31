@@ -159,7 +159,7 @@ fun TvPomodoroScreen(
     state: TimeboUiState,
     onRefreshNow: () -> Unit,
     onPerformTvAction: (action: String, blockId: String) -> Unit = { _, _ -> },
-    onPlayMedia: (blockId: String, playUrl: String?, jellyfinItemId: String?) -> Unit = { _, _, _ -> },
+    onPlayMedia: (TvPlaybackTarget) -> Unit = {},
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onChangeDimMode: (DimMode) -> Unit,
     onChangeSecondsDisplayMode: (SecondsDisplayMode) -> Unit,
@@ -472,8 +472,8 @@ fun TvPomodoroScreen(
                     onPerformTvAction("complete_todoist", blockId)
                     drawerOpen = false
                 },
-                onPlayMedia = { blockId, playUrl, itemId ->
-                    onPlayMedia(blockId, playUrl, itemId)
+                onPlayMedia = { target ->
+                    onPlayMedia(target)
                     drawerOpen = false
                 },
                 onStartNextEarly = { blockId ->
@@ -2078,7 +2078,7 @@ private fun TvRemoteDrawer(
     updateDownloadProgress: Int?,
     firstItemFocusRequester: FocusRequester,
     onCompleteTodoist: (String) -> Unit,
-    onPlayMedia: (blockId: String, playUrl: String?, jellyfinItemId: String?) -> Unit,
+    onPlayMedia: (TvPlaybackTarget) -> Unit,
     onStartNextEarly: (String) -> Unit,
     onDelayBlock: (String) -> Unit,
     onCycleSecondsMode: () -> Unit,
@@ -2190,25 +2190,57 @@ private fun TvRemoteDrawer(
         )
 
         // Contextual Quick Actions for active / upcoming blocks (syncs live to PC, Phone & Todoist)
-        val playableCurrent = currentBlock?.takeIf { !it.playUrl.isNullOrBlank() || !it.jellyfinItemId.isNullOrBlank() }
-        val playableNext = nextBlock?.takeIf { !it.playUrl.isNullOrBlank() || !it.jellyfinItemId.isNullOrBlank() }
+        val playableCurrent = currentBlock?.takeIf {
+            !it.jellyfinItemId.isNullOrBlank() || !it.externalUrl.isNullOrBlank() || !it.playUrl.isNullOrBlank()
+        }
+        val playableNext = nextBlock?.takeIf {
+            !it.jellyfinItemId.isNullOrBlank() || !it.externalUrl.isNullOrBlank() || !it.playUrl.isNullOrBlank()
+        }
         if (playableCurrent != null) {
             TvDrawerActionRow(
                 icon = Icons.Default.PlayArrow,
                 title = if (isCzech) "Přehrát: ${playableCurrent.label}" else "Play: ${playableCurrent.label}",
-                subtitle = if (isCzech) "Spustí v Jellyfin / Wholphin a zarovná blok na teď" else "Opens in Jellyfin / Wholphin & aligns block to now",
+                subtitle = if (isCzech) "Spustí ve Wholphin / On Air a zarovná blok na teď" else "Plays in Wholphin / On Air & aligns block to now",
                 badge = "▶",
                 badgeActive = true,
-                onClick = { onPlayMedia(playableCurrent.id, playableCurrent.playUrl, playableCurrent.jellyfinItemId) },
+                onClick = {
+                    onPlayMedia(
+                        TvPlaybackTarget(
+                            blockId = playableCurrent.id,
+                            label = playableCurrent.label,
+                            itemId = playableCurrent.jellyfinItemId,
+                            serverId = playableCurrent.jellyfinServerId,
+                            userId = playableCurrent.jellyfinUserId,
+                            positionMs = playableCurrent.playbackPositionMs,
+                            isExternal = playableCurrent.isExternal,
+                            externalUrl = playableCurrent.externalUrl,
+                            playUrl = playableCurrent.playUrl,
+                        ),
+                    )
+                },
             )
         } else if (playableNext != null) {
             TvDrawerActionRow(
                 icon = Icons.Default.PlayArrow,
                 title = if (isCzech) "Přehrát: ${playableNext.label}" else "Play: ${playableNext.label}",
-                subtitle = if (isCzech) "Spustí v Jellyfin / Wholphin a posune blok na teď" else "Opens in Jellyfin / Wholphin & starts block now",
+                subtitle = if (isCzech) "Spustí ve Wholphin / On Air a posune blok na teď" else "Plays in Wholphin / On Air & starts block now",
                 badge = "▶",
                 badgeActive = true,
-                onClick = { onPlayMedia(playableNext.id, playableNext.playUrl, playableNext.jellyfinItemId) },
+                onClick = {
+                    onPlayMedia(
+                        TvPlaybackTarget(
+                            blockId = playableNext.id,
+                            label = playableNext.label,
+                            itemId = playableNext.jellyfinItemId,
+                            serverId = playableNext.jellyfinServerId,
+                            userId = playableNext.jellyfinUserId,
+                            positionMs = playableNext.playbackPositionMs,
+                            isExternal = playableNext.isExternal,
+                            externalUrl = playableNext.externalUrl,
+                            playUrl = playableNext.playUrl,
+                        ),
+                    )
+                },
             )
         }
 

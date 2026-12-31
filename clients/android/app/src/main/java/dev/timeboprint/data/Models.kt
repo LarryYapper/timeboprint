@@ -33,6 +33,11 @@ data class TvNowBlock(
     @SerialName("isBreakOrMeal") val isBreakOrMeal: Boolean = false,
     @SerialName("playUrl") val playUrl: String? = null,
     @SerialName("jellyfinItemId") val jellyfinItemId: String? = null,
+    @SerialName("jellyfinServerId") val jellyfinServerId: String? = null,
+    @SerialName("jellyfinUserId") val jellyfinUserId: String? = null,
+    @SerialName("playbackPositionMs") val playbackPositionMs: Long = 0L,
+    @SerialName("isExternal") val isExternal: Boolean = false,
+    @SerialName("externalUrl") val externalUrl: String? = null,
     @SerialName("elapsedSec") val elapsedSec: Int = 0,
     @SerialName("remainingSec") val remainingSec: Int = 0,
     @SerialName("totalSec") val totalSec: Int = 0,
@@ -59,6 +64,11 @@ data class TvNextBlock(
     @SerialName("isBreakOrMeal") val isBreakOrMeal: Boolean = false,
     @SerialName("playUrl") val playUrl: String? = null,
     @SerialName("jellyfinItemId") val jellyfinItemId: String? = null,
+    @SerialName("jellyfinServerId") val jellyfinServerId: String? = null,
+    @SerialName("jellyfinUserId") val jellyfinUserId: String? = null,
+    @SerialName("playbackPositionMs") val playbackPositionMs: Long = 0L,
+    @SerialName("isExternal") val isExternal: Boolean = false,
+    @SerialName("externalUrl") val externalUrl: String? = null,
     @SerialName("startsInSec") val startsInSec: Int = 0,
 )
 
