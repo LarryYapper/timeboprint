@@ -232,6 +232,12 @@ function recolor(doc: DayDoc, settings: Settings): Record<string, string> {
 
 let lastLocalSaveAt = 0;
 
+export function flushAllPendingDaySaves(): void {
+  for (const date of Array.from(pendingDayDocs.keys())) {
+    flushDaySave(date);
+  }
+}
+
 function flushDaySave(date: string): void {
   const timer = daySaveTimers.get(date);
   if (timer) {
@@ -613,8 +619,23 @@ export const usePlanner = create<PlannerState>((set, get) => {
           set({ calendarSyncing: false });
           return;
         }
-        const nextDoc = reconcileCalendarBlocks(cur, res.timedEvents);
-        commitDoc(set, nextDoc, get().settings, true);
+        // Pull freshest server doc first so background Calendar sync never overwrites edits from Phone/TV
+        let baseDoc = cur;
+        if (!pendingDayDocs.has(date)) {
+          try {
+            const latest = await api.getDay(date);
+            if (startSeq !== navSeq || get().doc?.date !== date) {
+              set({ calendarSyncing: false });
+              return;
+            }
+            if (!pendingDayDocs.has(date)) baseDoc = latest;
+          } catch {
+            // Fall back to in-memory doc if server fetch fails
+          }
+        }
+        const nextDoc = reconcileCalendarBlocks(baseDoc, res.timedEvents);
+        const blocksChanged = JSON.stringify(nextDoc.blocks) !== JSON.stringify(baseDoc.blocks);
+        commitDoc(set, nextDoc, get().settings, blocksChanged);
         set((s) => ({
           calendarSyncing: false,
           birthdays: res.birthdays,
@@ -654,8 +675,20 @@ export const usePlanner = create<PlannerState>((set, get) => {
           warnings: res.warnings.length > 0 ? [...new Set([...s.warnings, ...res.warnings])] : s.warnings,
         }));
         if (cur) {
-          const nextDoc = reconcileTodoistDay(cur, res.tasks, { pendingSourceIds: getPendingSourceIds() });
-          commitDoc(set, nextDoc, get().settings, true);
+          let baseDoc = cur;
+          if (!pendingDayDocs.has(cur.date)) {
+            try {
+              const latest = await api.getDay(cur.date);
+              if (startSeq === navSeq && get().doc?.date === cur.date && !pendingDayDocs.has(cur.date)) {
+                baseDoc = latest;
+              }
+            } catch {
+              // Fall back to in-memory doc
+            }
+          }
+          const nextDoc = reconcileTodoistDay(baseDoc, res.tasks, { pendingSourceIds: getPendingSourceIds() });
+          const blocksChanged = JSON.stringify(nextDoc.blocks) !== JSON.stringify(baseDoc.blocks);
+          commitDoc(set, nextDoc, get().settings, blocksChanged);
         }
       } catch (e) {
         if (startSeq !== navSeq) return;
