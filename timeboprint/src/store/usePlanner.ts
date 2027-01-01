@@ -148,7 +148,7 @@ interface PlannerState {
     releaseYear?: string | null;
     onAirItemId?: string;
   }, rawStartMin?: number) => void;
-  removeDayMovie: (tmdbId: number) => void;
+  removeDayMovie: (movie: number | { tmdbId: number; onAirItemId?: string }) => void;
   placeBookOnGrid: (book: BookConfig, startMin: number) => void;
   insertWellbeingFix: (fix: {
     fixKind: WellbeingFixKind;
@@ -982,14 +982,18 @@ export const usePlanner = create<PlannerState>((set, get) => {
       }
     },
 
-    removeDayMovie: (tmdbId) => {
+    removeDayMovie: (movie) => {
       const { doc, settings } = get();
       if (!doc) return;
-      const movieSourceId = `movie:${tmdbId}`;
+      const onAirItemId = typeof movie === 'number' ? undefined : movie.onAirItemId;
+      const tmdbId = typeof movie === 'number' ? movie : movie.tmdbId;
+      const movieSourceId = onAirItemId ? `movie:onair:${onAirItemId}` : `movie:${tmdbId}`;
       const nextDoc: DayDoc = {
         ...doc,
         blocks: doc.blocks.filter((b) => b.sourceId !== movieSourceId),
-        movies: (doc.movies ?? []).filter((m) => m.tmdbId !== tmdbId),
+        movies: (doc.movies ?? []).filter((m) =>
+          onAirItemId ? m.onAirItemId !== onAirItemId : m.tmdbId !== tmdbId,
+        ),
       };
       commitDoc(set, nextDoc, settings);
       set({ selectedId: null });

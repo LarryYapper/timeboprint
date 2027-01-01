@@ -6,6 +6,8 @@ import type {
   GoogleCalendarDTO,
   NormalizedTodoistTask,
   OnAirDayResponse,
+  OnAirMovieItem,
+  OnAirMoviesBrowseResponse,
   SecretsStatus,
   Settings,
   TmdbMovieDetailsDTO,
@@ -176,6 +178,69 @@ export const api = {
       tzOffset: String(tzOffsetMinutes),
     });
     return request<OnAirDayResponse>(`/api/onair/day?${qs.toString()}`);
+  },
+
+  getOnAirMovies(date: string, tzOffsetMinutes = -new Date().getTimezoneOffset()): Promise<OnAirMoviesBrowseResponse> {
+    const qs = new URLSearchParams({
+      date,
+      tzOffset: String(tzOffsetMinutes),
+    });
+    return request<OnAirMoviesBrowseResponse>(`/api/onair/movies?${qs.toString()}`);
+  },
+
+  searchOnAirMovies(
+    query: string,
+    date: string,
+    tzOffsetMinutes = -new Date().getTimezoneOffset(),
+  ): Promise<{ results: OnAirMovieItem[] }> {
+    const qs = new URLSearchParams({
+      q: query,
+      date,
+      tzOffset: String(tzOffsetMinutes),
+    });
+    return request<{ results: OnAirMovieItem[] }>(`/api/onair/movies/search?${qs.toString()}`);
+  },
+
+  setOnAirMovieWatchlist(
+    movieId: string,
+    inWatchlist: boolean,
+    date: string,
+    tzOffsetMinutes = -new Date().getTimezoneOffset(),
+  ): Promise<{ ok: boolean; movieId: string; inWatchlist: boolean }> {
+    const qs = new URLSearchParams({
+      date,
+      tzOffset: String(tzOffsetMinutes),
+    });
+    return request<{ ok: boolean; movieId: string; inWatchlist: boolean }>(
+      `/api/onair/movies/watchlist/${encodeURIComponent(movieId)}?${qs.toString()}`,
+      { method: inWatchlist ? 'PUT' : 'DELETE' },
+    );
+  },
+
+  scheduleOnAirMovie(
+    movieId: string,
+    date: string,
+    tzOffsetMinutes = -new Date().getTimezoneOffset(),
+  ): Promise<{ ok: boolean; movieId: string; date: string }> {
+    return request<{ ok: boolean; movieId: string; date: string }>('/api/onair/movies/schedule', {
+      method: 'PUT',
+      body: JSON.stringify({ movieId, date, tzOffset: tzOffsetMinutes }),
+    });
+  },
+
+  unscheduleOnAirMovie(
+    movieId: string,
+    date: string,
+    tzOffsetMinutes = -new Date().getTimezoneOffset(),
+  ): Promise<{ ok: boolean; movieId: string; date: string }> {
+    const qs = new URLSearchParams({
+      date,
+      tzOffset: String(tzOffsetMinutes),
+    });
+    return request<{ ok: boolean; movieId: string; date: string }>(
+      `/api/onair/movies/schedule/${encodeURIComponent(movieId)}?${qs.toString()}`,
+      { method: 'DELETE' },
+    );
   },
 
   checkForUpdate(force = false): Promise<UpdateCheckResponse> {

@@ -152,4 +152,84 @@ describe('Evening Movies (+ Film) watchlist & scheduling', () => {
     expect(usePlanner.getState().doc!.movies).toHaveLength(0);
     expect(container.querySelector('.tv-shelf .movie-card')).toBeNull();
   });
+
+  it('syncs On Air watchlist & recently added movies, toggles watchlist, and schedules onto grid when On Air is connected', async () => {
+    usePlanner.setState({
+      secretsStatus: {
+        ...SECRETS,
+        hasTmdbKey: false,
+        onAirConnected: true,
+        onAirServerUrl: 'http://192.168.1.50:8096',
+      },
+    });
+
+    vi.spyOn(api, 'getOnAirMovies').mockResolvedValue({
+      date: '2026-12-17',
+      watchlist: [
+        {
+          movieId: '11111111-1111-1111-1111-111111111111',
+          title: 'Arrival',
+          releaseYear: '2016',
+          runtimeMin: 116,
+          posterUrl: '/api/onair/image?itemId=11111111-1111-1111-1111-111111111111',
+          isPlayed: false,
+          inWatchlist: true,
+          scheduledDates: [],
+        },
+      ],
+      recentlyAdded: [
+        {
+          movieId: '22222222-2222-2222-2222-222222222222',
+          title: 'Anora',
+          releaseYear: '2024',
+          runtimeMin: 139,
+          posterUrl: '/api/onair/image?itemId=22222222-2222-2222-2222-222222222222',
+          isPlayed: false,
+          inWatchlist: false,
+          scheduledDates: [],
+        },
+      ],
+      scheduledToday: [],
+    });
+    const setWatchlistSpy = vi
+      .spyOn(api, 'setOnAirMovieWatchlist')
+      .mockResolvedValue({ ok: true, movieId: '22222222-2222-2222-2222-222222222222', inWatchlist: true });
+    const scheduleSpy = vi
+      .spyOn(api, 'scheduleOnAirMovie')
+      .mockResolvedValue({ ok: true, movieId: '11111111-1111-1111-1111-111111111111', date: '2026-12-17' });
+    vi.spyOn(bookColor, 'extractPaletteFromImageUrl').mockResolvedValue({
+      dominantColor: '#2d5a7b',
+      palette: ['#2d5a7b'],
+    });
+
+    const onClose = vi.fn();
+    render(<MoviesDialog onClose={onClose} />);
+
+    // Both Watchlist and Recently Added movies load from On Air
+    expect(await screen.findByText('Arrival')).toBeTruthy();
+    expect(await screen.findByText('Anora')).toBeTruthy();
+    expect(screen.getByPlaceholderText(/Hledat film v Jellyfinu/i)).toBeTruthy();
+
+    // Add Anora from Recently Added to On Air watchlist
+    await userEvent.click(screen.getByRole('button', { name: '+ Seznam' }));
+    expect(setWatchlistSpy).toHaveBeenCalledWith(
+      '22222222-2222-2222-2222-222222222222',
+      true,
+      '2026-12-17',
+    );
+
+    // Schedule Arrival tonight onto grid & sync to On Air (Anora was prepended to watchlist, so Arrival is now index 1)
+    const tonightBtns = screen.getAllByRole('button', { name: 'Večer' });
+    await userEvent.click(tonightBtns[1]);
+
+    expect(scheduleSpy).toHaveBeenCalledWith('11111111-1111-1111-1111-111111111111', '2026-12-17');
+    const movieBlock = usePlanner
+      .getState()
+      .doc!.blocks.find((b) => b.sourceId === 'movie:onair:11111111-1111-1111-1111-111111111111');
+    expect(movieBlock).toBeDefined();
+    expect(movieBlock?.label).toBe('Arrival');
+    expect(movieBlock!.endMin - movieBlock!.startMin).toBe(120);
+    expect(movieBlock?.coverUrl).toBe('/api/onair/image?itemId=11111111-1111-1111-1111-111111111111');
+    expect(onClose).toHaveBeenCalled();
+  });
 });
