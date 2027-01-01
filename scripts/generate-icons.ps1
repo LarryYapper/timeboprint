@@ -107,4 +107,63 @@ $bmp180.Save((Join-Path $publicDir 'apple-touch-icon.png'), [System.Drawing.Imag
 $bmp180.Dispose()
 
 Write-MultiResIco @(16, 24, 32, 48, 64, 128, 256) (Join-Path $icoDir 'timeboprint.ico')
-Write-Output 'Simplified icons generated successfully.'
+
+# Generate Android TV Leanback banner (640x360 xhdpi = 320x180dp):
+# Clean bold wordmark + Swiss Bauhaus icon mark, no decorative lines.
+function Render-TvBanner([string]$outPath) {
+    $w = 640
+    $h = 360
+    $bmp = New-Object System.Drawing.Bitmap($w, $h, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+
+    # Warm obsidian gradient background (no border lines)
+    $bgRect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
+    $bgBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+        $bgRect,
+        [System.Drawing.ColorTranslator]::FromHtml('#1d1b18'),
+        [System.Drawing.ColorTranslator]::FromHtml('#12110f'),
+        35.0
+    )
+    $g.FillRectangle($bgBrush, $bgRect)
+    $bgBrush.Dispose()
+
+    # Large crisp TimeboPrint wordmark measured first so icon + text are optically centered
+    $font = New-Object System.Drawing.Font('Segoe UI', 58, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+    $sf = New-Object System.Drawing.StringFormat([System.Drawing.StringFormat]::GenericTypographic)
+    $sf.FormatFlags = $sf.FormatFlags -bor [System.Drawing.StringFormatFlags]::MeasureTrailingSpaces
+    $text = 'TimeboPrint'
+    $textSize = $g.MeasureString($text, $font, 1000, $sf)
+
+    $iconSize = 148
+    $gap = 28
+    $totalW = $iconSize + $gap + $textSize.Width
+    $startX = [Math]::Max(32, ($w - $totalW) / 2.0)
+    $iconY = ($h - $iconSize) / 2.0
+
+    $iconBmp = Render-IconBitmap ($iconSize * 2)
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.DrawImage($iconBmp, [float]$startX, [float]$iconY, [float]$iconSize, [float]$iconSize)
+    $iconBmp.Dispose()
+
+    $textX = $startX + $iconSize + $gap
+    $textY = ($h - $textSize.Height) / 2.0 - 2
+    $textBrush = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#faf8f4'))
+    $g.DrawString($text, $font, $textBrush, [float]$textX, [float]$textY, $sf)
+
+    $textBrush.Dispose()
+    $font.Dispose()
+    $sf.Dispose()
+    $g.Dispose()
+
+    $dir = Split-Path -Parent $outPath
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+}
+
+$tvBannerPath = Join-Path $repoRoot 'clients\android\app\src\main\res\drawable-xhdpi\tv_banner_v2.png'
+Render-TvBanner $tvBannerPath
+Write-Output 'Simplified icons and TV banner generated successfully.'

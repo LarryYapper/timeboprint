@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDaysISO, posterUrlForPath } from '../../shared/date.ts';
 import { buildTvNowState } from '../../shared/tvDisplay.ts';
 import type { TvMediaItemDTO } from '../../shared/types.ts';
@@ -130,7 +130,30 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
   const [isFullscreen, setIsFullscreen] = useState(
     () => typeof document !== 'undefined' && Boolean(document.fullscreenElement),
   );
+  const isFullscreenRef = useRef(isFullscreen);
+  useEffect(() => {
+    isFullscreenRef.current = isFullscreen;
+  }, [isFullscreen]);
   const [isLandscapeLocked, setIsLandscapeLocked] = useState(false);
+
+  const toggleFullscreen = useCallback((forceValue?: boolean) => {
+    const desktopBridge = (window as Window & {
+      timeboDesktop?: { setFullscreen?: (enable: boolean) => void; toggleFullscreen?: () => void };
+    }).timeboDesktop;
+    if (desktopBridge?.setFullscreen) {
+      const next = forceValue !== undefined ? forceValue : !isFullscreenRef.current;
+      isFullscreenRef.current = next;
+      setIsFullscreen(next);
+      desktopBridge.setFullscreen(next);
+      return;
+    }
+    const wantFs = forceValue !== undefined ? forceValue : !document.fullscreenElement;
+    if (!wantFs) {
+      if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
+    } else if (document.documentElement?.requestFullscreen) {
+      void document.documentElement.requestFullscreen().catch(() => {});
+    }
+  }, []);
 
   const setDeviceOrientation = (mode: 'landscape' | 'portrait' | 'auto') => {
     const bridge = (window as Window & {
@@ -193,15 +216,29 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  // Track fullscreen changes + keyboard shortcuts (Esc to exit, M minimal, S seconds, D dim, F fullscreen)
+  // Track fullscreen changes (browser + Windows WebView2 bridge) + keyboard shortcuts
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const webview = (window as Window & {
+      chrome?: {
+        webview?: {
+          addEventListener?: (type: string, fn: (ev: { data?: unknown }) => void) => void;
+          removeEventListener?: (type: string, fn: (ev: { data?: unknown }) => void) => void;
+        };
+      };
+    }).chrome?.webview;
+    const onDesktopMsg = (ev: { data?: unknown }) => {
+      const data = ev.data as { type?: string; payload?: { isFullscreen?: boolean } } | undefined;
+      if (data?.type === 'fullscreen-change' && typeof data.payload?.isFullscreen === 'boolean') {
+        setIsFullscreen(data.payload.isFullscreen);
+      }
+    };
+    webview?.addEventListener?.('message', onDesktopMsg);
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (document.fullscreenElement) {
-          void document.exitFullscreen?.();
-        }
+        toggleFullscreen(false);
         onClose();
         return;
       }
@@ -228,19 +265,19 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
           savePrefs(next);
           return next;
         });
-      } else if (k === 'f' && document.documentElement.requestFullscreen) {
+      } else if (k === 'f') {
         e.preventDefault();
-        if (document.fullscreenElement) void document.exitFullscreen();
-        else void document.documentElement.requestFullscreen().catch(() => {});
+        toggleFullscreen();
       }
     };
     document.addEventListener('fullscreenchange', onFs);
     window.addEventListener('keydown', onKey);
     return () => {
+      webview?.removeEventListener?.('message', onDesktopMsg);
       document.removeEventListener('fullscreenchange', onFs);
       window.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [onClose, toggleFullscreen]);
 
   const updatePrefs = (updater: (prev: TvDisplayPrefs) => TvDisplayPrefs) => {
     setPrefs((prev) => {
@@ -319,7 +356,9 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
         : (isCzech ? 'Jas: Plný' : 'Dim: Off');
 
   const canFullscreen =
-    typeof document !== 'undefined' && Boolean(document.documentElement?.requestFullscreen);
+    typeof window !== 'undefined'
+    && (Boolean((window as Window & { timeboDesktop?: { setFullscreen?: (e: boolean) => void } }).timeboDesktop?.setFullscreen)
+      || (typeof document !== 'undefined' && Boolean(document.documentElement?.requestFullscreen)));
   const canRotate =
     typeof window !== 'undefined'
     && (Boolean((window as Window & { timeboAndroid?: { setOrientation?: (m: string) => void } }).timeboAndroid?.setOrientation)
@@ -404,10 +443,7 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
                 <button
                   type="button"
                   className="tv-mode__ctrl tv-mode__ctrl--desktop"
-                  onClick={() => {
-                    if (document.fullscreenElement) void document.exitFullscreen();
-                    else void document.documentElement.requestFullscreen().catch(() => {});
-                  }}
+                  onClick={() => toggleFullscreen()}
                   title="F"
                 >
                   {isFullscreen ? (isCzech ? 'Okno' : 'Exit FS') : (isCzech ? 'Celá obr.' : 'Fullscreen')}
@@ -419,7 +455,7 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
                 aria-label={t.tvDisplayModeExit}
                 title={`${t.tvDisplayModeExit} (Esc)`}
                 onClick={() => {
-                  if (document.fullscreenElement) void document.exitFullscreen?.();
+                  toggleFullscreen(false);
                   onClose();
                 }}
               >
@@ -472,6 +508,11 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
                     </span>
                     {(current.projectName || current.calendarName) && (
                       <span className="tv-mode__tag">{current.projectName || current.calendarName}</span>
+                    )}
+                    {current.tentative && (
+                      <span className="tv-mode__tag" style={{ borderStyle: 'dashed' }}>
+                        ◐ {isCzech ? 'Možná nedokončím' : 'Tentative'}
+                      </span>
                     )}
                   </div>
 

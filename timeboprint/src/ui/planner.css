@@ -622,6 +622,28 @@
   opacity: 0.62;
   filter: saturate(0.75);
 }
+.block--tentative {
+  opacity: 0.88;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.22) 0px,
+    rgba(255, 255, 255, 0.22) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  outline: 1.5px dashed rgba(20, 19, 17, 0.45);
+  outline-offset: -2px;
+}
+.block__tentative-badge {
+  margin-right: 4px;
+  font-size: 0.92em;
+  opacity: 0.92;
+}
+.block-bar__btn--active {
+  background: var(--ink) !important;
+  color: var(--paper) !important;
+  border-color: var(--ink) !important;
+}
 .block__label-box--completed .block__label {
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;

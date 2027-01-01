@@ -106,6 +106,7 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
   const isTodoist = block.source === 'todoist';
   const isManual = block.source === 'manual';
   const isCompleted = Boolean(block.completed);
+  const isTentative = Boolean(block.tentative);
   const jellyfinPlayUrl = (() => {
     const base = (onAirServerUrl || onAirRemoteUrl || '').trim().replace(/\/+$/, '');
     if (!base) return null;
@@ -366,7 +367,7 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
           <div
             key={i}
             data-source={block.source}
-            className={`block${isCalendar ? ' block--calendar' : ''}${resolvedCoverUrl ? ' block--book' : ''}${isCompleted ? ' block--completed' : ''}${touchDragging ? ' block--dragging' : ''}${selected ? ' is-selected' : ''}${mergeTop ? ' block--mtop' : ''}${mergeBottom ? ' block--mbot' : ''}${hideLeftPrintBorder ? ' block--mleft' : ''}${thinLeftPrintBorder ? ' block--mleft-thin' : ''}${hideRightPrintBorder ? ' block--mright' : ''}`}
+            className={`block${isCalendar ? ' block--calendar' : ''}${resolvedCoverUrl ? ' block--book' : ''}${isCompleted ? ' block--completed' : ''}${isTentative ? ' block--tentative' : ''}${touchDragging ? ' block--dragging' : ''}${selected ? ' is-selected' : ''}${mergeTop ? ' block--mtop' : ''}${mergeBottom ? ' block--mbot' : ''}${hideLeftPrintBorder ? ' block--mleft' : ''}${thinLeftPrintBorder ? ' block--mleft-thin' : ''}${hideRightPrintBorder ? ' block--mright' : ''}`}
             onPointerDown={(e) => startDrag('move', e)}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -405,7 +406,7 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
         <div
           key={idx}
           data-source={block.source}
-          className={`block__label-box${lb.width <= 12.5 + 0.01 ? ' block__label-box--narrow' : ''}${resolvedCoverUrl ? ' block__label-box--book' : ''}${isCompleted ? ' block__label-box--completed' : ''}${selected ? ' is-selected' : ''}`}
+          className={`block__label-box${lb.width <= 12.5 + 0.01 ? ' block__label-box--narrow' : ''}${resolvedCoverUrl ? ' block__label-box--book' : ''}${isCompleted ? ' block__label-box--completed' : ''}${isTentative ? ' block__label-box--tentative' : ''}${selected ? ' is-selected' : ''}`}
           style={{
             position: 'absolute',
             top: `calc(var(--row-h) * ${lb.top})`,
@@ -427,6 +428,15 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
               )}
               {isCompleted && (
                 <span className="block__done-check" aria-hidden="true">✓</span>
+              )}
+              {isTentative && !isCompleted && (
+                <span
+                  className="block__tentative-badge"
+                  title={lang === 'en' ? 'May not finish' : 'Možná nedokončím'}
+                  aria-hidden="true"
+                >
+                  ◐
+                </span>
               )}
               {isTodoist && block.sourceId && refNumber != null && (
                 <span className="block__ref">#{refNumber}</span>
@@ -526,6 +536,16 @@ export function BlockView({ block, segments, startHour, endHour, rowH, refNumber
               >
                 ▶ {lang === 'en' ? 'Play' : 'Přehrát'}
               </a>
+            )}
+            {!isCalendar && !isCompleted && (
+              <button
+                type="button"
+                className={`block-bar__btn${isTentative ? ' block-bar__btn--active' : ''}`}
+                title={lang === 'en' ? 'Mark as tentative / may not finish' : 'Označit jako možná nedokončím'}
+                onClick={() => edit(block.id, { tentative: !isTentative })}
+              >
+                ◐ {lang === 'en' ? 'Maybe' : 'Možná'}
+              </button>
             )}
             {isCalendar && (
               <button
