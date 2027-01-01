@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { DayMovieItem, DayTvShowItem, OnAirDayResponse, TvTimeOfDay } from '../shared/types.ts';
+import type {
+  DayMovieItem,
+  DayTvShowItem,
+  OnAirDayResponse,
+  OnAirMovieItem,
+  OnAirMoviesBrowseResponse,
+  TvTimeOfDay,
+} from '../shared/types.ts';
 
 const REQUEST_TIMEOUT_MS = 12_000;
 const LOCAL_PROBE_TIMEOUT_MS = 2_500;
@@ -490,4 +497,292 @@ export async function serveOnAirImage(
     fs.writeFile(metaFile, contentType, 'utf8'),
   ]);
   return { buffer, contentType };
+}
+
+interface RawOnAirLibraryMovie {
+  movieId?: string;
+  title?: string;
+  name?: string;
+  originalTitle?: string | null;
+  productionYear?: number | null;
+  runtimeMinutes?: number | null;
+  imageTag?: string | null;
+  isPlayed?: boolean;
+  dateCreatedUtc?: string | null;
+  inWatchlist?: boolean;
+  scheduledDates?: string[];
+}
+
+interface RawOnAirScheduledMovie {
+  movieId?: string;
+  date?: string;
+  title?: string;
+  productionYear?: number | null;
+  runtimeMinutes?: number | null;
+  imageTag?: string | null;
+  isPlayed?: boolean;
+}
+
+interface RawOnAirMoviesPlan {
+  todayDate?: string;
+  tonight?: RawOnAirScheduledMovie[];
+  watchlist?: RawOnAirLibraryMovie[];
+}
+
+function normalizeLibraryMovie(raw: RawOnAirLibraryMovie): OnAirMovieItem | null {
+  const movieId = (raw.movieId ?? '').trim();
+  const title = (raw.title || raw.name || '').trim();
+  if (!movieId || !title) return null;
+  const runtimeMin =
+    typeof raw.runtimeMinutes === 'number' && Number.isFinite(raw.runtimeMinutes) && raw.runtimeMinutes > 0
+      ? Math.round(raw.runtimeMinutes)
+      : 110;
+  const releaseYear =
+    typeof raw.productionYear === 'number' && Number.isFinite(raw.productionYear) && raw.productionYear > 1800
+      ? String(raw.productionYear)
+      : null;
+  return {
+    movieId,
+    title,
+    ...(raw.originalTitle ? { originalTitle: raw.originalTitle } : {}),
+    releaseYear,
+    runtimeMin,
+    posterUrl: buildPosterProxyUrl(movieId, raw.imageTag),
+    isPlayed: Boolean(raw.isPlayed),
+    inWatchlist: Boolean(raw.inWatchlist),
+    scheduledDates: Array.isArray(raw.scheduledDates) ? raw.scheduledDates.filter((d): d is string => typeof d === 'string') : [],
+    ...(raw.dateCreatedUtc ? { dateCreatedUtc: raw.dateCreatedUtc } : {}),
+  };
+}
+
+function normalizeScheduledMovie(raw: RawOnAirScheduledMovie, watchlistIds: Set<string>): OnAirMovieItem | null {
+  const movieId = (raw.movieId ?? '').trim();
+  const title = (raw.title ?? '').trim();
+  if (!movieId || !title) return null;
+  const runtimeMin =
+    typeof raw.runtimeMinutes === 'number' && Number.isFinite(raw.runtimeMinutes) && raw.runtimeMinutes > 0
+      ? Math.round(raw.runtimeMinutes)
+      : 110;
+  const releaseYear =
+    typeof raw.productionYear === 'number' && Number.isFinite(raw.productionYear) && raw.productionYear > 1800
+      ? String(raw.productionYear)
+      : null;
+  return {
+    movieId,
+    title,
+    releaseYear,
+    runtimeMin,
+    posterUrl: buildPosterProxyUrl(movieId, raw.imageTag),
+    isPlayed: Boolean(raw.isPlayed),
+    inWatchlist: watchlistIds.has(movieId),
+    scheduledDates: raw.date ? [raw.date] : [],
+  };
+}
+
+export async function fetchOnAirMoviesBrowse(
+  endpoints: OnAirEndpoints | string,
+  accessToken: string,
+  date: string,
+  tzOffsetMinutes = 0,
+): Promise<OnAirMoviesBrowseResponse> {
+  const ep: OnAirEndpoints = typeof endpoints === 'string' ? { serverUrl: endpoints } : endpoints;
+  const headers = {
+    Accept: 'application/json',
+    'X-Emby-Token': accessToken,
+    Authorization: buildAuthHeader(accessToken),
+  };
+  const planQs = new URLSearchParams({
+    localDate: date,
+    tzOffsetMinutes: String(Math.round(tzOffsetMinutes)),
+  });
+  const recentQs = new URLSearchParams({
+    sortBy: 'dateAdded',
+    unwatchedOnly: 'true',
+    limit: '24',
+    excludePlanned: 'false',
+    localDate: date,
+    tzOffsetMinutes: String(Math.round(tzOffsetMinutes)),
+  });
+
+  const [planRes, recentRes] = await Promise.all([
+    fetchFromOnAir(ep, `/OnAir/Movies?${planQs.toString()}`, { method: 'GET', headers }),
+    fetchFromOnAir(ep, `/OnAir/Library/Movies?${recentQs.toString()}`, { method: 'GET', headers }).catch(() => null),
+  ]);
+
+  if (planRes.res.status === 401 || planRes.res.status === 403) {
+    throw new OnAirError('On Air session expired. Reconnect Jellyfin in Settings.', 401);
+  }
+  if (!planRes.res.ok) {
+    throw new OnAirError(`On Air movies fetch failed (HTTP ${planRes.res.status}).`, planRes.res.status);
+  }
+  const planJson = (await planRes.res.json()) as RawOnAirMoviesPlan;
+  const watchlist = (Array.isArray(planJson.watchlist) ? planJson.watchlist : [])
+    .map(normalizeLibraryMovie)
+    .filter((m): m is OnAirMovieItem => m !== null)
+    .map((m) => ({ ...m, inWatchlist: true }));
+  const watchlistIds = new Set(watchlist.map((m) => m.movieId));
+  const scheduledToday = (Array.isArray(planJson.tonight) ? planJson.tonight : [])
+    .map((raw) => normalizeScheduledMovie(raw, watchlistIds))
+    .filter((m): m is OnAirMovieItem => m !== null);
+
+  let recentlyAdded: OnAirMovieItem[] = [];
+  if (recentRes && recentRes.res.ok) {
+    const rawRecent = (await recentRes.res.json()) as RawOnAirLibraryMovie[];
+    if (Array.isArray(rawRecent)) {
+      recentlyAdded = rawRecent
+        .map(normalizeLibraryMovie)
+        .filter((m): m is OnAirMovieItem => m !== null)
+        .map((m) => ({ ...m, inWatchlist: m.inWatchlist || watchlistIds.has(m.movieId) }));
+    }
+  }
+
+  return {
+    date: planJson.todayDate || date,
+    watchlist,
+    recentlyAdded,
+    scheduledToday,
+  };
+}
+
+export async function searchOnAirMovies(
+  endpoints: OnAirEndpoints | string,
+  accessToken: string,
+  query: string,
+  date: string,
+  tzOffsetMinutes = 0,
+  limit = 24,
+): Promise<OnAirMovieItem[]> {
+  const ep: OnAirEndpoints = typeof endpoints === 'string' ? { serverUrl: endpoints } : endpoints;
+  const qs = new URLSearchParams({
+    query: query.trim(),
+    limit: String(Math.min(50, Math.max(1, limit))),
+    unwatchedOnly: 'false',
+    excludePlanned: 'false',
+    localDate: date,
+    tzOffsetMinutes: String(Math.round(tzOffsetMinutes)),
+  });
+  const { res } = await fetchFromOnAir(ep, `/OnAir/Library/Movies?${qs.toString()}`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      'X-Emby-Token': accessToken,
+      Authorization: buildAuthHeader(accessToken),
+    },
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new OnAirError('On Air session expired. Reconnect Jellyfin in Settings.', 401);
+  }
+  if (!res.ok) {
+    throw new OnAirError(`On Air movie search failed (HTTP ${res.status}).`, res.status);
+  }
+  const raw = (await res.json()) as RawOnAirLibraryMovie[];
+  if (!Array.isArray(raw)) return [];
+  return raw.map(normalizeLibraryMovie).filter((m): m is OnAirMovieItem => m !== null);
+}
+
+export async function setOnAirMovieWatchlist(
+  endpoints: OnAirEndpoints | string,
+  accessToken: string,
+  movieId: string,
+  inWatchlist: boolean,
+  date: string,
+  tzOffsetMinutes = 0,
+): Promise<void> {
+  if (!GUID_OR_ID_RE.test(movieId)) {
+    throw new OnAirError('Invalid Jellyfin movieId.', 400);
+  }
+  const ep: OnAirEndpoints = typeof endpoints === 'string' ? { serverUrl: endpoints } : endpoints;
+  const qs = new URLSearchParams({
+    localDate: date,
+    tzOffsetMinutes: String(Math.round(tzOffsetMinutes)),
+  });
+  const { res } = await fetchFromOnAir(
+    ep,
+    `/OnAir/Movies/Watchlist/${encodeURIComponent(movieId)}?${qs.toString()}`,
+    {
+      method: inWatchlist ? 'PUT' : 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        'X-Emby-Token': accessToken,
+        Authorization: buildAuthHeader(accessToken),
+      },
+    },
+  );
+  if (res.status === 401 || res.status === 403) {
+    throw new OnAirError('On Air session expired. Reconnect Jellyfin in Settings.', 401);
+  }
+  if (!res.ok) {
+    throw new OnAirError(`On Air watchlist update failed (HTTP ${res.status}).`, res.status);
+  }
+}
+
+export async function scheduleOnAirMovie(
+  endpoints: OnAirEndpoints | string,
+  accessToken: string,
+  movieId: string,
+  targetDate: string,
+  localDate: string,
+  tzOffsetMinutes = 0,
+): Promise<void> {
+  if (!GUID_OR_ID_RE.test(movieId)) {
+    throw new OnAirError('Invalid Jellyfin movieId.', 400);
+  }
+  const ep: OnAirEndpoints = typeof endpoints === 'string' ? { serverUrl: endpoints } : endpoints;
+  const qs = new URLSearchParams({
+    localDate,
+    tzOffsetMinutes: String(Math.round(tzOffsetMinutes)),
+  });
+  const { res } = await fetchFromOnAir(ep, `/OnAir/Movies/Schedule?${qs.toString()}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'X-Emby-Token': accessToken,
+      Authorization: buildAuthHeader(accessToken),
+    },
+    body: JSON.stringify({ movieId, date: targetDate }),
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new OnAirError('On Air session expired. Reconnect Jellyfin in Settings.', 401);
+  }
+  if (!res.ok) {
+    throw new OnAirError(`On Air movie schedule failed (HTTP ${res.status}).`, res.status);
+  }
+}
+
+export async function unscheduleOnAirMovie(
+  endpoints: OnAirEndpoints | string,
+  accessToken: string,
+  movieId: string,
+  targetDate: string,
+  localDate: string,
+  tzOffsetMinutes = 0,
+): Promise<void> {
+  if (!GUID_OR_ID_RE.test(movieId)) {
+    throw new OnAirError('Invalid Jellyfin movieId.', 400);
+  }
+  const ep: OnAirEndpoints = typeof endpoints === 'string' ? { serverUrl: endpoints } : endpoints;
+  const qs = new URLSearchParams({
+    date: targetDate,
+    localDate,
+    tzOffsetMinutes: String(Math.round(tzOffsetMinutes)),
+  });
+  const { res } = await fetchFromOnAir(
+    ep,
+    `/OnAir/Movies/Schedule/${encodeURIComponent(movieId)}?${qs.toString()}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        'X-Emby-Token': accessToken,
+        Authorization: buildAuthHeader(accessToken),
+      },
+    },
+  );
+  if (res.status === 401 || res.status === 403) {
+    throw new OnAirError('On Air session expired. Reconnect Jellyfin in Settings.', 401);
+  }
+  if (!res.ok) {
+    throw new OnAirError(`On Air movie unschedule failed (HTTP ${res.status}).`, res.status);
+  }
 }

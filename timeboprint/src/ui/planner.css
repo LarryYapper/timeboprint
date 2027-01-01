@@ -2870,9 +2870,35 @@
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
+.movie-head-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.movie-onair-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-caps);
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.movie-sections-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
 .movie-watchlist-wrap {
   border-top: 1px solid var(--line);
   padding-top: 10px;
+}
+.movie-recent-wrap {
+  margin-top: 2px;
 }
 .movie-watchlist {
   display: grid;

@@ -29,9 +29,14 @@ import {
   clearOnAirEndpointCache,
   fetchJellyfinServerId,
   fetchOnAirDay,
+  fetchOnAirMoviesBrowse,
   normalizeOptionalServerUrl,
   OnAirError,
+  scheduleOnAirMovie,
+  searchOnAirMovies,
   serveOnAirImage,
+  setOnAirMovieWatchlist,
+  unscheduleOnAirMovie,
 } from './onAir.ts';
 import { createFileStore, type FileStore, type LegacyLocalStoragePayload } from './store.ts';
 import { checkForAppUpdate, readAppVersion } from './updater.ts';
@@ -983,6 +988,89 @@ export function createAppServer(opts?: {
           'Cache-Control': 'public, max-age=604800',
         });
         res.end(buffer);
+        return;
+      }
+
+      if (pathname === '/api/onair/movies' && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if ((!secrets.onAirServerUrl && !secrets.onAirRemoteUrl) || !secrets.onAirAccessToken) {
+          sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
+          return;
+        }
+        const date = url.searchParams.get('date') || todayISOInZone();
+        const tzRaw = Number(url.searchParams.get('tzOffset'));
+        const tzOffset = Number.isFinite(tzRaw) ? tzRaw : 0;
+        const ep = { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl };
+        const result = await fetchOnAirMoviesBrowse(ep, secrets.onAirAccessToken, date, tzOffset);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === '/api/onair/movies/search' && method === 'GET') {
+        const secrets = await store.getSecrets();
+        if ((!secrets.onAirServerUrl && !secrets.onAirRemoteUrl) || !secrets.onAirAccessToken) {
+          sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
+          return;
+        }
+        const q = url.searchParams.get('q') || '';
+        const date = url.searchParams.get('date') || todayISOInZone();
+        const tzRaw = Number(url.searchParams.get('tzOffset'));
+        const tzOffset = Number.isFinite(tzRaw) ? tzRaw : 0;
+        const ep = { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl };
+        const results = await searchOnAirMovies(ep, secrets.onAirAccessToken, q, date, tzOffset);
+        sendJson(res, 200, { results });
+        return;
+      }
+
+      const onAirWatchlistMatch = pathname.match(/^\/api\/onair\/movies\/watchlist\/([^/]+)$/);
+      if (onAirWatchlistMatch && (method === 'PUT' || method === 'DELETE')) {
+        const secrets = await store.getSecrets();
+        if ((!secrets.onAirServerUrl && !secrets.onAirRemoteUrl) || !secrets.onAirAccessToken) {
+          sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
+          return;
+        }
+        const movieId = decodeURIComponent(onAirWatchlistMatch[1]);
+        const date = url.searchParams.get('date') || todayISOInZone();
+        const tzRaw = Number(url.searchParams.get('tzOffset'));
+        const tzOffset = Number.isFinite(tzRaw) ? tzRaw : 0;
+        const ep = { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl };
+        await setOnAirMovieWatchlist(ep, secrets.onAirAccessToken, movieId, method === 'PUT', date, tzOffset);
+        sendJson(res, 200, { ok: true, movieId, inWatchlist: method === 'PUT' });
+        return;
+      }
+
+      if (pathname === '/api/onair/movies/schedule' && method === 'PUT') {
+        const secrets = await store.getSecrets();
+        if ((!secrets.onAirServerUrl && !secrets.onAirRemoteUrl) || !secrets.onAirAccessToken) {
+          sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
+          return;
+        }
+        const body = await readJsonBody<{ movieId?: string; date?: string; tzOffset?: number }>(req);
+        const movieId = (body.movieId ?? '').trim();
+        const targetDate = (body.date ?? '').trim() || todayISOInZone();
+        const localDate = todayISOInZone();
+        const tzOffset = typeof body.tzOffset === 'number' && Number.isFinite(body.tzOffset) ? body.tzOffset : 0;
+        const ep = { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl };
+        await scheduleOnAirMovie(ep, secrets.onAirAccessToken, movieId, targetDate, localDate, tzOffset);
+        sendJson(res, 200, { ok: true, movieId, date: targetDate });
+        return;
+      }
+
+      const onAirUnschedMatch = pathname.match(/^\/api\/onair\/movies\/schedule\/([^/]+)$/);
+      if (onAirUnschedMatch && method === 'DELETE') {
+        const secrets = await store.getSecrets();
+        if ((!secrets.onAirServerUrl && !secrets.onAirRemoteUrl) || !secrets.onAirAccessToken) {
+          sendJson(res, 400, { error: 'On Air for Jellyfin is not connected.' });
+          return;
+        }
+        const movieId = decodeURIComponent(onAirUnschedMatch[1]);
+        const targetDate = url.searchParams.get('date') || todayISOInZone();
+        const localDate = todayISOInZone();
+        const tzRaw = Number(url.searchParams.get('tzOffset'));
+        const tzOffset = Number.isFinite(tzRaw) ? tzRaw : 0;
+        const ep = { serverUrl: secrets.onAirServerUrl, remoteUrl: secrets.onAirRemoteUrl };
+        await unscheduleOnAirMovie(ep, secrets.onAirAccessToken, movieId, targetDate, localDate, tzOffset);
+        sendJson(res, 200, { ok: true, movieId, date: targetDate });
         return;
       }
 

@@ -201,6 +201,26 @@ export interface OnAirDayResponse {
   warnings: string[];
 }
 
+export interface OnAirMovieItem {
+  movieId: string;
+  title: string;
+  originalTitle?: string | null;
+  releaseYear: string | null;
+  runtimeMin: number;
+  posterUrl: string | null;
+  isPlayed: boolean;
+  inWatchlist: boolean;
+  scheduledDates: string[];
+  dateCreatedUtc?: string | null;
+}
+
+export interface OnAirMoviesBrowseResponse {
+  date: string;
+  watchlist: OnAirMovieItem[];
+  recentlyAdded: OnAirMovieItem[];
+  scheduledToday: OnAirMovieItem[];
+}
+
 export interface TmdbMovieSearchResultDTO {
   tmdbId: number;
   title: string;
