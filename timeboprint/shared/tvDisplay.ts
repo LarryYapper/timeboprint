@@ -166,6 +166,7 @@ function toBaseBlockDto(block: Block, extras?: TvNowExtras) {
     ...(block.coverUrl ? { coverUrl: block.coverUrl } : {}),
     ...(block.priority !== undefined ? { priority: block.priority } : {}),
     ...(block.completed ? { completed: true } : {}),
+    ...(block.tentative ? { tentative: true } : {}),
     ...(breakOrMeal ? { isBreakOrMeal: true } : {}),
     ...(jellyfinItemId ? { jellyfinItemId } : {}),
     ...(jellyfinItemId && extras?.jellyfinServerId ? { jellyfinServerId: extras.jellyfinServerId } : {}),
@@ -512,7 +513,7 @@ export function buildTvNowState(
   };
 }
 
-export type TvBlockActionKind = 'start_early' | 'delay' | 'complete_todoist';
+export type TvBlockActionKind = 'start_early' | 'delay' | 'complete_todoist' | 'complete_and_next';
 
 export interface TvActionResult {
   doc: DayDoc;
@@ -554,6 +555,36 @@ export function applyTvActionToDay(
       ? 'close'
       : null;
     return { doc: nextDoc, updatedBlock: updated, todoistAction };
+  }
+
+  if (params.action === 'complete_and_next') {
+    const rawNow = Number.isFinite(params.nowMin) ? params.nowMin : target.endMin;
+    const snappedNow = clamp(snapMinutes(rawNow), dayStart, dayEnd);
+    const trimmedEnd =
+      snappedNow > target.startMin && snappedNow < target.endMin
+        ? Math.max(target.startMin + 7.5, snappedNow)
+        : target.endMin;
+    const updatedTarget: Block = { ...target, completed: true, endMin: trimmedEnd };
+
+    const nextCandidate = [...doc.blocks]
+      .filter((b) => b.id !== target.id && !b.completed && b.startMin >= target.startMin && b.endMin > snappedNow)
+      .sort((a, b) => a.startMin - b.startMin)[0];
+
+    let nextBlocks = doc.blocks.map((b) => (b.id === target.id ? updatedTarget : b));
+    if (nextCandidate && nextCandidate.startMin > trimmedEnd) {
+      const nextDur = Math.max(7.5, nextCandidate.endMin - nextCandidate.startMin);
+      const pullStart = clamp(trimmedEnd, dayStart, Math.max(dayStart, dayEnd - nextDur));
+      const pullEnd = Math.min(dayEnd, pullStart + nextDur);
+      nextBlocks = nextBlocks.map((b) =>
+        b.id === nextCandidate.id ? { ...b, startMin: pullStart, endMin: pullEnd } : b,
+      );
+    }
+
+    const nextDoc: DayDoc = { ...doc, blocks: nextBlocks };
+    const todoistAction = target.source === 'todoist' && target.sourceId && !target.completed
+      ? 'close'
+      : null;
+    return { doc: nextDoc, updatedBlock: updatedTarget, todoistAction };
   }
 
   const dur = Math.max(7.5, target.endMin - target.startMin);

@@ -387,4 +387,42 @@ describe('core/tvDisplay', () => {
     expect(parseTvNowSecOfDay({ nowSec: '999999', defaultSecOfDay: 0 })).toBe(86400);
     expect(parseTvNowSecOfDay({ nowSec: '-50', defaultSecOfDay: 0 })).toBe(0);
   });
+
+  it('supports tentative flag on blocks and complete_and_next TV action', () => {
+    const doc = makeDoc([
+      {
+        id: 'task-1',
+        label: 'Write spec',
+        startMin: 540,
+        endMin: 600,
+        color: '#e05a47',
+        source: 'todoist',
+        sourceId: 'td-42',
+        tentative: true,
+      },
+      {
+        id: 'task-2',
+        label: 'Code review',
+        startMin: 630,
+        endMin: 690,
+        color: '#1e8485',
+        source: 'manual',
+      },
+    ]);
+
+    const state = buildTvNowState(doc, DEFAULT_SETTINGS, 560 * 60, ISO);
+    expect(state.currentBlock?.tentative).toBe(true);
+
+    const res = applyTvActionToDay(doc, {
+      action: 'complete_and_next',
+      blockId: 'task-1',
+      nowMin: 570,
+    });
+    expect(res.todoistAction).toBe('close');
+    expect(res.updatedBlock?.completed).toBe(true);
+    expect(res.updatedBlock?.endMin).toBe(570);
+    const pulled = res.doc.blocks.find((b) => b.id === 'task-2');
+    expect(pulled?.startMin).toBe(570);
+    expect(pulled?.endMin).toBe(630);
+  });
 });

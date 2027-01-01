@@ -70,6 +70,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,7 +118,9 @@ import dev.timeboprint.ui.theme.TimeboBrandMark
 import dev.timeboprint.ui.theme.TimeboColors
 import dev.timeboprint.ui.theme.parseBlockColor
 import dev.timeboprint.ui.theme.readableAccentOnDark
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -188,6 +191,10 @@ fun TvPomodoroScreen(
     var timelineOpen by remember { mutableStateOf(false) }
     var showLaunchWhisper by remember { mutableStateOf(true) }
     var modeToastText by remember { mutableStateOf<String?>(null) }
+    var okHoldHintText by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    var okHoldJob by remember { mutableStateOf<Job?>(null) }
+    var okLongPressFired by remember { mutableStateOf(false) }
 
     val rootFocusRequester = remember { FocusRequester() }
     val drawerFirstItemFocusRequester = remember { FocusRequester() }
@@ -256,9 +263,102 @@ fun TvPomodoroScreen(
             .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type == KeyEventType.KeyDown && keyEvent.nativeKeyEvent.repeatCount == 0) {
-                    val code = keyEvent.nativeKeyEvent.keyCode
+                val code = keyEvent.nativeKeyEvent.keyCode
+                val isOkKey =
+                    code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == KeyEvent.KEYCODE_ENTER ||
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
 
+                // Main screen: distinguish short tap OK (Settings Drawer) vs hold OK (>= 600ms: Play media or Complete & Next)
+                if (!drawerOpen && !timelineOpen && isOkKey) {
+                    if (keyEvent.type == KeyEventType.KeyDown) {
+                        if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                            okLongPressFired = false
+                            okHoldJob?.cancel()
+                            val cur = state.tvSnapshot?.currentBlock
+                            val nxt = state.tvSnapshot?.nextBlock
+                            val isCurMedia = cur != null && (
+                                !cur.jellyfinItemId.isNullOrBlank() ||
+                                cur.isExternal ||
+                                !cur.playUrl.isNullOrBlank()
+                            )
+                            val isNxtMedia = cur == null && nxt != null && (
+                                !nxt.jellyfinItemId.isNullOrBlank() ||
+                                nxt.isExternal ||
+                                !nxt.playUrl.isNullOrBlank()
+                            )
+                            okHoldHintText = when {
+                                isCurMedia || isNxtMedia ->
+                                    if (isCzech) "Držte OK · Přehrát" else "Hold OK · Play"
+                                cur != null && !cur.completed ->
+                                    if (isCzech) "Držte OK · Dokončit & další" else "Hold OK · Complete & Next"
+                                nxt != null ->
+                                    if (isCzech) "Držte OK · Spustit další" else "Hold OK · Start Next"
+                                else -> null
+                            }
+                            okHoldJob = coroutineScope.launch {
+                                delay(600L)
+                                okLongPressFired = true
+                                okHoldHintText = null
+                                when {
+                                    isCurMedia && cur != null -> {
+                                        onPlayMedia(
+                                            TvPlaybackTarget(
+                                                blockId = cur.id,
+                                                label = cur.label,
+                                                itemId = cur.jellyfinItemId,
+                                                serverId = cur.jellyfinServerId,
+                                                userId = cur.jellyfinUserId,
+                                                positionMs = cur.playbackPositionMs,
+                                                isExternal = cur.isExternal,
+                                                externalUrl = cur.externalUrl,
+                                                playUrl = cur.playUrl,
+                                            ),
+                                        )
+                                        modeToastText = "▶ ${cur.label}"
+                                    }
+                                    isNxtMedia && nxt != null -> {
+                                        onPlayMedia(
+                                            TvPlaybackTarget(
+                                                blockId = nxt.id,
+                                                label = nxt.label,
+                                                itemId = nxt.jellyfinItemId,
+                                                serverId = nxt.jellyfinServerId,
+                                                userId = nxt.jellyfinUserId,
+                                                positionMs = nxt.playbackPositionMs,
+                                                isExternal = nxt.isExternal,
+                                                externalUrl = nxt.externalUrl,
+                                                playUrl = nxt.playUrl,
+                                            ),
+                                        )
+                                        modeToastText = "▶ ${nxt.label}"
+                                    }
+                                    cur != null && !cur.completed -> {
+                                        onPerformTvAction("complete_and_next", cur.id)
+                                        modeToastText = if (isCzech) "✓ Dokončeno · Další blok" else "✓ Done · Next block"
+                                    }
+                                    nxt != null -> {
+                                        onPerformTvAction("start_early", nxt.id)
+                                        modeToastText = "▶ ${nxt.label}"
+                                    }
+                                }
+                            }
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (keyEvent.type == KeyEventType.KeyUp) {
+                        okHoldJob?.cancel()
+                        okHoldJob = null
+                        okHoldHintText = null
+                        if (!okLongPressFired) {
+                            drawerOpen = true
+                        }
+                        okLongPressFired = false
+                        return@onPreviewKeyEvent true
+                    }
+                }
+
+                if (keyEvent.type == KeyEventType.KeyDown && keyEvent.nativeKeyEvent.repeatCount == 0) {
                     if (timelineOpen) {
                         if (
                             code == KeyEvent.KEYCODE_DPAD_LEFT ||
@@ -286,11 +386,7 @@ fun TvPomodoroScreen(
 
                     // Main full-screen display shortcuts
                     when (code) {
-                        KeyEvent.KEYCODE_DPAD_CENTER,
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER,
-                        KeyEvent.KEYCODE_MENU,
-                        -> {
+                        KeyEvent.KEYCODE_MENU -> {
                             drawerOpen = true
                             return@onPreviewKeyEvent true
                         }
@@ -341,26 +437,31 @@ fun TvPomodoroScreen(
             onRequestImmediateRefresh = onRefreshNow,
         )
 
-        // Brief view-mode switch pill at bottom-center
+        // Brief view-mode / OK-hold action pill at bottom-center
+        val bottomPillText = okHoldHintText ?: modeToastText
         AnimatedVisibility(
-            visible = modeToastText != null && !drawerOpen && !timelineOpen,
-            enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
-            exit = fadeOut(tween(400)),
+            visible = bottomPillText != null && !drawerOpen && !timelineOpen,
+            enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 2 },
+            exit = fadeOut(tween(300)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 22.dp),
         ) {
-            modeToastText?.let { label ->
+            bottomPillText?.let { label ->
                 Row(
                     modifier = Modifier
-                        .background(TimeboColors.Card.copy(alpha = 0.92f), RoundedCornerShape(999.dp))
-                        .border(1.dp, TimeboColors.Border, RoundedCornerShape(999.dp))
+                        .background(TimeboColors.Card.copy(alpha = 0.94f), RoundedCornerShape(999.dp))
+                        .border(
+                            1.dp,
+                            if (okHoldHintText != null) TimeboColors.Terracotta else TimeboColors.Border,
+                            RoundedCornerShape(999.dp),
+                        )
                         .padding(horizontal = 16.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Visibility,
+                        imageVector = if (okHoldHintText != null) Icons.Default.PlayArrow else Icons.Default.Visibility,
                         contentDescription = null,
                         tint = TimeboColors.Terracotta,
                         modifier = Modifier.size(14.dp),
@@ -400,9 +501,9 @@ fun TvPomodoroScreen(
                 )
                 Text(
                     text = if (isCzech) {
-                        "OK Nastavení · ◀▶ Plán dne · ▲▼ Minimal"
+                        "OK Nastavení · Držet OK Akce · ◀▶ Plán dne · ▲▼ Minimal"
                     } else {
-                        "OK Settings · ◀▶ Day Plan · ▲▼ Minimal"
+                        "OK Settings · Hold OK Action · ◀▶ Day Plan · ▲▼ Minimal"
                     },
                     color = TimeboColors.Secondary,
                     fontSize = 11.sp,
@@ -1222,6 +1323,18 @@ private fun TvActiveBlockHero(
                         modifier = Modifier
                             .background(TimeboColors.Card, RoundedCornerShape(6.dp))
                             .border(1.dp, TimeboColors.Border, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+                if (block.tentative && !block.completed) {
+                    Text(
+                        text = if (isCzech) "◐ MOŽNÁ NEDOKONČÍM" else "◐ TENTATIVE",
+                        color = TimeboColors.Ochre,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .background(TimeboColors.Ochre.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                            .border(1.dp, TimeboColors.Ochre.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }

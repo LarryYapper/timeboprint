@@ -18,6 +18,8 @@ export interface Block {
   coverUrl?: string;
   lockColor?: boolean;
   completed?: boolean;
+  /** Visual marker when the user isn't sure they will finish this block (e.g. partial movie). */
+  tentative?: boolean;
 }
 
 export interface AllDayEvent {
@@ -381,6 +383,7 @@ export interface TvNowBlockDTO {
   coverUrl?: string;
   priority?: 1 | 2 | 3 | 4;
   completed?: boolean;
+  tentative?: boolean;
   isBreakOrMeal?: boolean;
   playUrl?: string;
   jellyfinItemId?: string;
@@ -411,6 +414,7 @@ export interface TvNextBlockDTO {
   coverUrl?: string;
   priority?: 1 | 2 | 3 | 4;
   completed?: boolean;
+  tentative?: boolean;
   isBreakOrMeal?: boolean;
   playUrl?: string;
   jellyfinItemId?: string;
@@ -438,6 +442,7 @@ export interface TvTimelineBlockDTO {
   coverUrl?: string;
   priority?: 1 | 2 | 3 | 4;
   completed?: boolean;
+  tentative?: boolean;
   isBreakOrMeal?: boolean;
   playUrl?: string;
   jellyfinItemId?: string;

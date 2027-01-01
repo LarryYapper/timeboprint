@@ -258,6 +258,11 @@
   }
 
   .block-bar, .block__handle, .block__cal-tag, .now-slider, .block__meta, .wellbeing-span, .block--wellbeing-fix { display: none !important; }
+  .blocks > .block.block--tentative {
+    border-style: dashed !important;
+    outline: none !important;
+    opacity: 0.72 !important;
+  }
 }
 
 @media screen {

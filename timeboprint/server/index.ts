@@ -399,7 +399,10 @@ export function createAppServer(opts?: {
         const blockId = body.blockId?.trim();
         if (
           !blockId
-          || (action !== 'start_early' && action !== 'delay' && action !== 'complete_todoist')
+          || (action !== 'start_early'
+            && action !== 'delay'
+            && action !== 'complete_todoist'
+            && action !== 'complete_and_next')
         ) {
           sendJson(
             res,

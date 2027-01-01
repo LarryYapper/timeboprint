@@ -19,6 +19,10 @@ public sealed class MainForm : Form
     private Process? _serverProcess;
     private int _serverPort = 5173;
     private bool _exiting;
+    private bool _isFullScreen;
+    private FormBorderStyle _prevBorderStyle = FormBorderStyle.Sizable;
+    private FormWindowState _prevWindowState = FormWindowState.Normal;
+    private Rectangle _prevBounds;
 
     private sealed record WindowStateDto(int Left, int Top, int Width, int Height, bool Maximized);
 
@@ -101,8 +105,12 @@ public sealed class MainForm : Form
     {
         try
         {
-            var isMax = WindowState == FormWindowState.Maximized;
-            var rect = isMax ? RestoreBounds : Bounds;
+            var isMax = _isFullScreen
+                ? _prevWindowState == FormWindowState.Maximized
+                : WindowState == FormWindowState.Maximized;
+            var rect = _isFullScreen
+                ? _prevBounds
+                : (isMax ? RestoreBounds : Bounds);
             if (rect.Width < MinimumSize.Width || rect.Height < MinimumSize.Height) return;
             var dir = Path.GetDirectoryName(_windowStatePath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -113,6 +121,51 @@ public sealed class MainForm : Form
         {
             // Best-effort persistence
         }
+    }
+
+    private void SetFullScreen(bool enable)
+    {
+        if (InvokeRequired)
+        {
+            BeginInvoke(() => SetFullScreen(enable));
+            return;
+        }
+        if (_isFullScreen == enable)
+        {
+            PostToWeb("fullscreen-change", new { isFullscreen = _isFullScreen });
+            return;
+        }
+        if (enable)
+        {
+            _prevBorderStyle = FormBorderStyle;
+            _prevWindowState = WindowState;
+            _prevBounds = WindowState == FormWindowState.Maximized ? RestoreBounds : Bounds;
+            _isFullScreen = true;
+            SuspendLayout();
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+            ResumeLayout(true);
+        }
+        else
+        {
+            _isFullScreen = false;
+            SuspendLayout();
+            FormBorderStyle = _prevBorderStyle;
+            WindowState = _prevWindowState;
+            if (_prevWindowState == FormWindowState.Normal && _prevBounds.Width >= MinimumSize.Width)
+            {
+                Bounds = _prevBounds;
+            }
+            ResumeLayout(true);
+        }
+        PostToWeb("fullscreen-change", new { isFullscreen = _isFullScreen });
+    }
+
+    private void OnContainsFullScreenElementChanged(object? sender, object e)
+    {
+        if (_webView.CoreWebView2 is null) return;
+        SetFullScreen(_webView.CoreWebView2.ContainsFullScreenElement);
     }
 
     private async Task InitializeAsync()
@@ -136,6 +189,7 @@ public sealed class MainForm : Form
             _webView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
             _webView.CoreWebView2.NavigationStarting += OnNavigationStarting;
             _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+            _webView.CoreWebView2.ContainsFullScreenElementChanged += OnContainsFullScreenElementChanged;
 
             var bridgeScript = $$"""
                 window.timeboDesktop = {
@@ -149,6 +203,12 @@ public sealed class MainForm : Form
                   },
                   allowFirewall: function() {
                     window.chrome.webview.postMessage({ type: 'allow-firewall' });
+                  },
+                  setFullscreen: function(enable) {
+                    window.chrome.webview.postMessage({ type: 'set-fullscreen', payload: { enable: Boolean(enable) } });
+                  },
+                  toggleFullscreen: function() {
+                    window.chrome.webview.postMessage({ type: 'toggle-fullscreen' });
                   }
                 };
                 """;
@@ -193,6 +253,21 @@ public sealed class MainForm : Form
                 return;
             }
             var msgType = typeProp.GetString();
+
+            if (msgType == "set-fullscreen")
+            {
+                var enable = root.TryGetProperty("payload", out var fsPayload)
+                    && fsPayload.TryGetProperty("enable", out var enableProp)
+                    && enableProp.ValueKind == JsonValueKind.True;
+                SetFullScreen(enable);
+                return;
+            }
+
+            if (msgType == "toggle-fullscreen")
+            {
+                SetFullScreen(!_isFullScreen);
+                return;
+            }
 
             if (msgType == "check-firewall")
             {
