@@ -30,6 +30,12 @@ export interface AllDayEvent {
   color?: string;
 }
 
+export interface ReplanCutBlock {
+  block: Block;
+  action: 'tomorrow' | 'unschedule';
+  cutAt: string;
+}
+
 export interface DayDoc {
   date: string; // YYYY-MM-DD
   startHour: number;
@@ -41,6 +47,8 @@ export interface DayDoc {
   hiddenCalendarEventIds: string[];
   dismissedWellbeingIds?: string[];
   movies?: DayMovieItem[];
+  /** Blocks moved off today's grid by wake-up replanning, shown in a dedicated sidebar section. */
+  replanCutBlocks?: ReplanCutBlock[];
   /** One entry per distinct printed version (v1.0, v1.1, …); reprints of identical content are not added. */
   printHistory?: PrintRecord[];
 }

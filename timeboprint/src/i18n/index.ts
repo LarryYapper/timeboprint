@@ -455,6 +455,12 @@ const cs = {
   wakeUpReasonQuickWin: 'Rychlý úkol',
   wakeUpReasonHighPriority: 'Vysoká priorita',
   wakeUpReasonEveningSpill: 'Přesunuto na večer',
+  replanCutSection: 'Vyřazeno z přeplánování',
+  replanCutClearBtn: 'Vymazat',
+  replanCutDeferredBadge: '→ Zítra',
+  replanCutUnscheduledBadge: 'Odloženo',
+  replanCutRestoreAria: (title: string) => `Vrátit ${title} zpět do dnešního plánu`,
+  replanCutDismissAria: (title: string) => `Odebrat ${title} ze seznamu vyřazených`,
 
   // Print version history
   versionHistoryTitle: 'Historie verzí',
@@ -995,6 +1001,12 @@ const en: { [K in keyof typeof cs]: (typeof cs)[K] } = {
   wakeUpReasonQuickWin: 'Quick win',
   wakeUpReasonHighPriority: 'High priority',
   wakeUpReasonEveningSpill: 'Spilled to evening',
+  replanCutSection: 'Trimmed by replan',
+  replanCutClearBtn: 'Clear',
+  replanCutDeferredBadge: '→ Tomorrow',
+  replanCutUnscheduledBadge: 'Unscheduled',
+  replanCutRestoreAria: (title: string) => `Restore ${title} to today’s grid`,
+  replanCutDismissAria: (title: string) => `Dismiss ${title} from trimmed list`,
 
   // Print version history
   versionHistoryTitle: 'Version history',

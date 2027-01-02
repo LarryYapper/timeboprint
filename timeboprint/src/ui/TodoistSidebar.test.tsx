@@ -116,4 +116,66 @@ describe('TodoistSidebar', () => {
     await userEvent.click(screen.getByLabelText('Schedule Review PR'));
     expect(usePlanner.getState().doc!.blocks.some((b) => b.sourceId === 'tod-1')).toBe(true);
   });
+
+  it('shows blocks trimmed by wake-up replan in a dedicated Todoist sidebar section and restores or dismisses them', async () => {
+    const today = todayISO();
+    usePlanner.setState({
+      doc: {
+        date: today,
+        startHour: 6,
+        endHour: 23,
+        title: 'Timeboxing',
+        quote: 'q',
+        blocks: [],
+        hiddenTodoistIds: [],
+        hiddenCalendarEventIds: [],
+        replanCutBlocks: [
+          {
+            block: {
+              id: 'cut-1',
+              label: 'Heavy P4 Task',
+              startMin: 10 * 60,
+              endMin: 11 * 60,
+              color: '#e05a47',
+              source: 'todoist',
+              sourceId: 'td-cut-1',
+              priority: 4,
+            },
+            action: 'tomorrow',
+            cutAt: '2026-12-18T09:00:00.000Z',
+          },
+          {
+            block: {
+              id: 'cut-2',
+              label: 'Extra Snack',
+              startMin: 15 * 60,
+              endMin: 15 * 60 + 15,
+              color: '#e5a037',
+              source: 'manual',
+            },
+            action: 'unschedule',
+            cutAt: '2026-12-18T09:00:00.000Z',
+          },
+        ],
+      },
+      settings: { ...DEFAULT_SETTINGS, language: 'en' },
+    });
+
+    render(<TodoistSidebar />);
+    expect(screen.getByText(/Trimmed by replan \(2\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Heavy P4 Task')).toBeInTheDocument();
+    expect(screen.getByText('→ Tomorrow')).toBeInTheDocument();
+    expect(screen.getByText('Extra Snack')).toBeInTheDocument();
+    expect(screen.getByText('Unscheduled')).toBeInTheDocument();
+
+    // Restore Heavy P4 Task back onto today's grid
+    await userEvent.click(screen.getByLabelText('Restore Heavy P4 Task to today’s grid'));
+    expect(usePlanner.getState().doc!.blocks.some((b) => b.id === 'cut-1')).toBe(true);
+    expect(usePlanner.getState().doc!.replanCutBlocks?.map((c) => c.block.id)).toEqual(['cut-2']);
+
+    // Dismiss Extra Snack from the trimmed section
+    await userEvent.click(screen.getByLabelText('Dismiss Extra Snack from trimmed list'));
+    expect(usePlanner.getState().doc!.replanCutBlocks).toBeUndefined();
+    expect(screen.queryByText(/Trimmed by replan/i)).toBeNull();
+  });
 });

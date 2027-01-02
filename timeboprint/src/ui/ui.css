@@ -862,6 +862,46 @@
   border-top: 1px solid var(--line);
 }
 
+/* Replan cut blocks tray inside Todoist sidebar */
+.sidebar__section--replan {
+  border: 1px solid var(--warn-soft-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  padding: 6px;
+}
+.sidebar__sec-head--replan {
+  color: var(--warn-ink);
+  padding: 0 2px 4px;
+}
+.sidebar__sec-clear {
+  border: none;
+  background: transparent;
+  color: var(--warn-ink);
+  font: 600 10.5px/1 var(--font-sans);
+  cursor: pointer;
+  opacity: 0.8;
+  padding: 2px 4px;
+}
+.sidebar__sec-clear:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+.task-card--replan-cut {
+  background: var(--paper);
+  border-color: var(--warn-soft-border);
+}
+.replan-cut-swatch {
+  width: 6px;
+  align-self: stretch;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+.task-card__tag--tomorrow {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  font-weight: 700;
+}
+
 /* Update banner */
 .update-banner {
   background: #18181b;
