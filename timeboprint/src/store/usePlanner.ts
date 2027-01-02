@@ -11,6 +11,7 @@ import type {
   DayTvShowItem,
   GoogleCalendarDTO,
   NormalizedTodoistTask,
+  ReplanCutBlock,
   SecretsStatus,
   Settings,
   TodoistProjectDTO,
@@ -177,6 +178,8 @@ interface PlannerState {
   ) => WakeUpReplanResult | null;
   lastWakeUpSnapshot: DayDoc | null;
   undoWakeUpReplan: () => void;
+  restoreReplanCutBlock: (blockId: string, startMin?: number) => void;
+  dismissReplanCutBlock: (blockId?: string) => void;
   recordPrint: (at?: Date) => void;
   promoteBlockToTodoist: (blockId: string, opts?: { projectId?: string; priority?: 1 | 2 | 3 | 4 }) => Promise<void>;
 
@@ -1821,6 +1824,24 @@ export const usePlanner = create<PlannerState>((set, get) => {
         previousTodoistTasks,
       };
 
+      const cutAt = new Date().toISOString();
+      const newlyCut: ReplanCutBlock[] = [
+        ...result.deferredBlocks.map((block) => ({ block, action: 'tomorrow' as const, cutAt })),
+        ...result.unscheduledBlocks.map((block) => ({ block, action: 'unschedule' as const, cutAt })),
+      ];
+      const newlyCutIds = new Set(newlyCut.map((c) => c.block.id));
+      const nextBlockIds = new Set(result.nextDoc.blocks.map((b) => b.id));
+      const mergedCutBlocks: ReplanCutBlock[] = [
+        ...newlyCut,
+        ...(doc.replanCutBlocks ?? []).filter(
+          (c) => !newlyCutIds.has(c.block.id) && !nextBlockIds.has(c.block.id),
+        ),
+      ];
+      const nextDocWithCuts: DayDoc = {
+        ...result.nextDoc,
+        ...(mergedCutBlocks.length > 0 ? { replanCutBlocks: mergedCutBlocks } : { replanCutBlocks: undefined }),
+      };
+
       set((s) => ({
         lastWakeUpSnapshot: previousSnapshot,
         todoistTasks: s.todoistTasks.map((task) => {
@@ -1833,7 +1854,7 @@ export const usePlanner = create<PlannerState>((set, get) => {
           return task;
         }),
       }));
-      commitDoc(set, result.nextDoc, settings);
+      commitDoc(set, nextDocWithCuts, settings);
 
       if (secretsStatus.hasTodoistToken) {
         const removedIds = new Set(
@@ -1976,6 +1997,75 @@ export const usePlanner = create<PlannerState>((set, get) => {
           })
           .catch(() => {});
       }
+    },
+
+    restoreReplanCutBlock: (blockId, explicitStartMin) => {
+      const { doc, settings, secretsStatus } = get();
+      if (!doc) return;
+      const cutItem = (doc.replanCutBlocks ?? []).find((c) => c.block.id === blockId);
+      if (!cutItem) return;
+
+      const dur = Math.max(MIN_BLOCK, cutItem.block.endMin - cutItem.block.startMin);
+      const dayStart = doc.startHour * 60;
+      const dayEnd = (doc.endHour + 1) * 60;
+      const startMin =
+        explicitStartMin !== undefined
+          ? clamp(snapMinutes(explicitStartMin), dayStart, Math.max(dayStart, dayEnd - dur))
+          : findNextFreeSlot(doc, dur);
+      const restoredBlock: Block = {
+        ...cutItem.block,
+        startMin,
+        endMin: Math.min(dayEnd, startMin + dur),
+      };
+      const remainingCuts = (doc.replanCutBlocks ?? []).filter((c) => c.block.id !== blockId);
+      const nextDoc: DayDoc = {
+        ...addBlock(doc, restoredBlock),
+        replanCutBlocks: remainingCuts.length > 0 ? remainingCuts : undefined,
+      };
+      commitDoc(set, nextDoc, settings);
+
+      if (restoredBlock.source === 'todoist' && restoredBlock.sourceId) {
+        set((s) => ({
+          todoistTasks: s.todoistTasks.map((task) =>
+            task.id === restoredBlock.sourceId
+              ? { ...task, dueDate: doc.date, dueTimeMin: startMin, hasTime: true }
+              : task,
+          ),
+        }));
+        if (secretsStatus.hasTodoistToken) {
+          queueTodoistWrite(restoredBlock.sourceId, {
+            action: 'schedule',
+            date: doc.date,
+            startMin,
+            durationMin: restoredBlock.endMin - restoredBlock.startMin,
+            isRecurring: restoredBlock.isRecurring,
+          });
+        }
+      } else if (cutItem.action === 'tomorrow') {
+        const tomorrowISO = addDaysISO(doc.date, 1);
+        void api
+          .getDay(tomorrowISO)
+          .then((tomorrowDoc) => {
+            const filtered = tomorrowDoc.blocks.filter((b) => b.id !== blockId);
+            if (filtered.length !== tomorrowDoc.blocks.length) {
+              return api.saveDay({ ...tomorrowDoc, blocks: filtered });
+            }
+          })
+          .catch(() => {});
+      }
+    },
+
+    dismissReplanCutBlock: (blockId) => {
+      const { doc, settings } = get();
+      if (!doc || !doc.replanCutBlocks?.length) return;
+      const remaining = blockId
+        ? doc.replanCutBlocks.filter((c) => c.block.id !== blockId)
+        : [];
+      const nextDoc: DayDoc = {
+        ...doc,
+        replanCutBlocks: remaining.length > 0 ? remaining : undefined,
+      };
+      commitDoc(set, nextDoc, settings);
     },
   };
 });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatMinutesHHMM } from '../../shared/date.ts';
-import type { NormalizedTodoistTask } from '../../shared/types.ts';
+import type { NormalizedTodoistTask, ReplanCutBlock } from '../../shared/types.ts';
 import { minutesFromPoint } from '../core/layout';
 import { groupSidebarTasks } from '../core/reconcile';
 import { useT } from '../i18n';
@@ -42,6 +42,8 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
   const completeTask = usePlanner((s) => s.completeTodoistTask);
   const deleteTask = usePlanner((s) => s.deleteTodoistTaskPermanently);
   const retryTaskSync = usePlanner((s) => s.retryTaskSync);
+  const restoreReplanCut = usePlanner((s) => s.restoreReplanCutBlock);
+  const dismissReplanCut = usePlanner((s) => s.dismissReplanCutBlock);
   const setDragPreview = usePlanner((s) => s.setDragPreview);
   const todoistOpenTarget = usePlanner((s) => s.settings.todoistOpenTarget);
 
@@ -57,12 +59,145 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
 
   if (!doc) return null;
 
+  const rawReplanCuts = doc.replanCutBlocks ?? [];
+  const replanCutTodoistIds = new Set(
+    rawReplanCuts
+      .filter((c) => c.block.source === 'todoist' && c.block.sourceId)
+      .map((c) => c.block.sourceId!),
+  );
+  const replanCuts = rawReplanCuts.filter((c) => {
+    if (projectFilter && c.block.projectId !== projectFilter) return false;
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
+      const labelMatch = c.block.label.toLowerCase().includes(q);
+      const projMatch = (c.block.projectName ?? '').toLowerCase().includes(q);
+      if (!labelMatch && !projMatch) return false;
+    }
+    return true;
+  });
+
+  function onReplanCutPointerDown(item: ReplanCutBlock, e: React.PointerEvent) {
+    if (e.pointerType === 'touch') return;
+    if ((e.target as HTMLElement).closest('button, a')) return;
+    e.preventDefault();
+    const durMin = Math.max(15, item.block.endMin - item.block.startMin);
+    const gridRect = () => document.querySelector('.blocks')?.getBoundingClientRect() ?? null;
+    const inside = (ev: PointerEvent, r: DOMRect) =>
+      ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+    const rowHeight = (r: DOMRect) => r.height / Math.max(1, doc!.endHour - doc!.startHour + 1);
+
+    function onMove(ev: PointerEvent) {
+      const rect = gridRect();
+      if (!rect || !inside(ev, rect)) {
+        setDragPreview(null);
+        return;
+      }
+      const startMin = minutesFromPoint(ev.clientX, ev.clientY, rect, doc!.startHour, doc!.endHour, rowHeight(rect));
+      setDragPreview({ startMin, durMin });
+    }
+    function cleanup(ev?: PointerEvent) {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      setDragPreview(null);
+      if (ev) {
+        const rect = gridRect();
+        if (rect && inside(ev, rect)) {
+          const startMin = minutesFromPoint(ev.clientX, ev.clientY, rect, doc!.startHour, doc!.endHour, rowHeight(rect));
+          restoreReplanCut(item.block.id, startMin);
+        }
+      }
+    }
+    function onUp(ev: PointerEvent) { cleanup(ev); }
+    function onCancel() { cleanup(); }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  }
+
+  function renderReplanCutSection() {
+    if (replanCuts.length === 0) return null;
+    return (
+      <div className="sidebar__section sidebar__section--replan">
+        <div className="sidebar__sec-head sidebar__sec-head--replan">
+          <span>{t.replanCutSection} ({replanCuts.length})</span>
+          <button
+            type="button"
+            className="sidebar__sec-clear"
+            onClick={() => dismissReplanCut()}
+          >
+            {t.replanCutClearBtn}
+          </button>
+        </div>
+        <div className="sidebar__cards">
+          {replanCuts.map((item) => {
+            const b = item.block;
+            const durMin = Math.round(b.endMin - b.startMin);
+            return (
+              <div
+                key={b.id}
+                className="task-card task-card--replan-cut"
+                title={t.replanCutRestoreAria(b.label)}
+                onPointerDown={(e) => onReplanCutPointerDown(item, e)}
+              >
+                <span
+                  className="replan-cut-swatch"
+                  style={{ background: b.color }}
+                  aria-hidden="true"
+                />
+                <div className="task-card__body">
+                  <div className="task-card__title"><TaskTitle content={b.label} /></div>
+                  <div className="task-card__meta">
+                    {b.priority != null && (
+                      <span className={`wakeup-prio wakeup-prio--${b.priority}`}>P{b.priority}</span>
+                    )}
+                    <span className="task-card__tag">{durMin}m</span>
+                    <span className={`task-card__tag${item.action === 'tomorrow' ? ' task-card__tag--tomorrow' : ''}`}>
+                      {item.action === 'tomorrow' ? t.replanCutDeferredBadge : t.replanCutUnscheduledBadge}
+                    </span>
+                  </div>
+                </div>
+                <div
+                  className="task-card__actions task-card__actions--always"
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <div className="task-card__actions-row">
+                    <button
+                      type="button"
+                      className="task-card__btn task-card__btn--primary"
+                      aria-label={t.replanCutRestoreAria(b.label)}
+                      title={t.replanCutRestoreAria(b.label)}
+                      onClick={() => restoreReplanCut(b.id)}
+                    >
+                      <ScheduleIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="task-card__btn"
+                      aria-label={t.replanCutDismissAria(b.label)}
+                      title={t.replanCutDismissAria(b.label)}
+                      onClick={() => dismissReplanCut(b.id)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   if (!hasToken) {
     return (
       <aside className="sidebar no-print" aria-label={t.sidebarPlanning}>
         <div className="sidebar__head">
           <span className="sidebar__title">{t.sidebarPlanning}</span>
         </div>
+        {renderReplanCutSection()}
         <div className="sidebar__empty">
           <p style={{ margin: '0 0 10px' }}>{t.connectTodoistPrompt}</p>
           {onOpenSettings && (
@@ -84,9 +219,9 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
     return true;
   };
 
-  const overdue = groups.overdue.filter(matchesFilter);
-  const primary = groups.primary.filter(matchesFilter);
-  const carryOver = groups.carryOver.filter(matchesFilter);
+  const overdue = groups.overdue.filter((tk) => !replanCutTodoistIds.has(tk.id) && matchesFilter(tk));
+  const primary = groups.primary.filter((tk) => !replanCutTodoistIds.has(tk.id) && matchesFilter(tk));
+  const carryOver = groups.carryOver.filter((tk) => !replanCutTodoistIds.has(tk.id) && matchesFilter(tk));
   const scheduled = groups.scheduled.filter((item) => matchesFilter(item.task));
   const hidden = groups.hidden.filter(matchesFilter);
 
@@ -294,6 +429,8 @@ export function TodoistSidebar({ onOpenSettings }: { onOpenSettings?: () => void
           align="right"
         />
       </div>
+
+      {renderReplanCutSection()}
 
       {overdue.length > 0 && (
         <div className="sidebar__section">
