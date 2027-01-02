@@ -181,4 +181,53 @@ describe('Toolbar', () => {
     expect(updatedMorning).toMatchObject({ startMin: 10 * 60 + 15, endMin: 11 * 60 });
     expect(updatedBreakfast).toMatchObject({ startMin: 11 * 60, endMin: 12 * 60 });
   });
+
+  it('shows interactive priority triage in Wake-Up dialog, defers weeded-out P4 task to Tomorrow, and restores on Undo', async () => {
+    const today = todayISO();
+    usePlanner.setState({
+      settings: { ...DEFAULT_SETTINGS, language: 'en' },
+      doc: {
+        date: today,
+        startHour: 6,
+        endHour: 23,
+        title: 'Timeboxing',
+        quote: 'q',
+        blocks: [
+          { id: 'sleep-am', label: 'Spánek', startMin: 6 * 60, endMin: 7 * 60, color: CATEGORY.sleep, source: 'skeleton' },
+          { id: 'morning', label: 'Ranní rutina', startMin: 7 * 60, endMin: 8 * 60, color: CATEGORY.routineRed, source: 'skeleton' },
+          { id: 'breakfast', label: 'Snídaně', startMin: 8 * 60, endMin: 9 * 60, color: CATEGORY.meal, source: 'skeleton' },
+          { id: 'lunch', label: 'Oběd', startMin: 12 * 60, endMin: 13 * 60, color: CATEGORY.meal, source: 'skeleton' },
+          { id: 'dinner', label: 'Večeře', startMin: 18 * 60, endMin: 19 * 60, color: CATEGORY.meal, source: 'skeleton' },
+          { id: 'evening', label: 'Večerní rutina', startMin: 20 * 60, endMin: 21 * 60, color: CATEGORY.routineGreen, source: 'skeleton' },
+          { id: 'p4-heavy', label: 'Low prio heavy', startMin: 9 * 60, endMin: 12 * 60, color: CATEGORY.anki, source: 'todoist', sourceId: 'td-p4', priority: 4 },
+          { id: 'p1-exam', label: 'Critical exam', startMin: 15 * 60, endMin: 17 * 60, color: CATEGORY.anki, source: 'todoist', sourceId: 'td-p1', priority: 1 },
+        ],
+        hiddenTodoistIds: [],
+        hiddenCalendarEventIds: [],
+      },
+    });
+
+    render(<Toolbar />);
+    await userEvent.click(screen.getByRole('button', { name: 'I woke up now' }));
+    const timeInput = screen.getByLabelText('Wake-up time') as HTMLInputElement;
+    fireEvent.change(timeInput, { target: { value: '12:30' } });
+
+    // Low prio heavy block is weeded out while Critical exam stays kept
+    expect(screen.getByText(/Weeded out/i)).toBeInTheDocument();
+    expect(screen.getByText('Low prio heavy')).toBeInTheDocument();
+    expect(screen.getByText('Critical exam')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Replan' }));
+
+    // P1 survived on grid; P4 was removed & deferred to tomorrow
+    expect(usePlanner.getState().doc?.blocks.find((b) => b.id === 'p1-exam')).toBeTruthy();
+    expect(usePlanner.getState().doc?.blocks.find((b) => b.id === 'p4-heavy')).toBeUndefined();
+
+    // 1-click Undo restores the original schedule completely
+    await userEvent.click(screen.getByRole('button', { name: 'Undo replan' }));
+    expect(usePlanner.getState().doc?.blocks.find((b) => b.id === 'p4-heavy')).toMatchObject({
+      startMin: 9 * 60,
+      endMin: 12 * 60,
+    });
+  });
 });
