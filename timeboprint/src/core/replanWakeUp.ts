@@ -7,12 +7,22 @@ export interface WakeUpBlockChange {
   blockId: string;
   label: string;
   source: BlockSource;
+  sourceId?: string;
   oldStartMin: number;
   oldEndMin: number;
   newStartMin: number;
   newEndMin: number;
   halved?: boolean;
   overflowed?: boolean;
+  /** True when no free slot existed anywhere in the awake day. */
+  unplaced?: boolean;
+  /** True when an unplaced Todoist task was cleanly returned to the Todoist sidebar instead of overlapping. */
+  unscheduledToSidebar?: boolean;
+}
+
+export interface WakeUpReplanOptions {
+  /** When true, Todoist blocks that have zero free space in the entire awake day are returned to the sidebar instead of overlapping. */
+  unscheduleOverflowTodoist?: boolean;
 }
 
 export interface WakeUpReplanResult {
@@ -53,8 +63,16 @@ function findEarliestSlot(
   limitEnd: number,
   occupied: Interval[],
 ): number | null {
-  const first = snapMinutes(startFrom, REPLAN_STEP);
-  for (let t = first; t + durMin <= limitEnd; t += REPLAN_STEP) {
+  // Pass 1: prefer clean 15-minute aligned slots
+  const first15 = Math.ceil(startFrom / REPLAN_STEP) * REPLAN_STEP;
+  for (let t = first15; t + durMin <= limitEnd; t += REPLAN_STEP) {
+    if (!overlapsAny(t, t + durMin, occupied)) {
+      return t;
+    }
+  }
+  // Pass 2: fall back to 7.5-minute slots (e.g. right after a 22.5-min TV episode)
+  const firstHalf = Math.ceil(startFrom / MIN_BLOCK) * MIN_BLOCK;
+  for (let t = firstHalf; t + durMin <= limitEnd; t += MIN_BLOCK) {
     if (!overlapsAny(t, t + durMin, occupied)) {
       return t;
     }
@@ -104,7 +122,12 @@ function pickMorningBlocks(blocks: Block[]): {
   return { morningSleep, morningRoutine, breakfast, lunch };
 }
 
-export function replanWakeUp(doc: DayDoc, wakeMin: number): WakeUpReplanResult {
+export function replanWakeUp(
+  doc: DayDoc,
+  wakeMin: number,
+  options?: WakeUpReplanOptions,
+): WakeUpReplanResult {
+  const unscheduleOverflowTodoist = Boolean(options?.unscheduleOverflowTodoist);
   const dayStart = doc.startHour * 60;
   const dayEnd = (doc.endHour + 1) * 60;
   const snappedWake = clamp(
@@ -134,9 +157,16 @@ export function replanWakeUp(doc: DayDoc, wakeMin: number): WakeUpReplanResult {
   const bedtimeBoundaryMin =
     eveningBoundaries.length > 0 ? Math.min(...eveningBoundaries) : dayEnd;
 
+  const nightSleep = fixedAnchors
+    .filter((b) => classifyBlock(b) === 'sleep' && b.startMin >= 20 * 60)
+    .sort((a, b) => a.startMin - b.startMin)[0];
+  const awakeDayEnd = nightSleep ? nightSleep.startMin : dayEnd;
+
   const updatedById = new Map<string, Block>();
+  const removedIds = new Set<string>();
   const halvedIds = new Set<string>();
   const overflowedIds = new Set<string>();
+  const unplacedIds = new Set<string>();
 
   if (morningSleep) {
     const newEnd = snappedWake > morningSleep.startMin ? Math.min(snappedWake, dayEnd) : morningSleep.endMin;
@@ -179,13 +209,13 @@ export function replanWakeUp(doc: DayDoc, wakeMin: number): WakeUpReplanResult {
       const preDinnerLimit = dinner ? dinner.startMin : dayEnd;
       const found =
         findEarliestSlot(minLunchStart, dur, preDinnerLimit, anchorIntervals)
-        ?? findEarliestSlot(minLunchStart, dur, dayEnd, anchorIntervals);
+        ?? findEarliestSlot(minLunchStart, dur, awakeDayEnd, anchorIntervals);
       if (found != null) {
         lunchStart = found;
         lunchEnd = found + dur;
       } else {
-        lunchStart = clamp(minLunchStart, afterMorningMin, Math.max(afterMorningMin, dayEnd - dur));
-        lunchEnd = Math.min(dayEnd, lunchStart + dur);
+        lunchStart = clamp(minLunchStart, afterMorningMin, Math.max(afterMorningMin, awakeDayEnd - dur));
+        lunchEnd = Math.min(awakeDayEnd, lunchStart + dur);
       }
     }
     updatedById.set(lunch.id, { ...lunch, startMin: lunchStart, endMin: lunchEnd });
@@ -213,72 +243,104 @@ export function replanWakeUp(doc: DayDoc, wakeMin: number): WakeUpReplanResult {
     occupiedFixed.push({ startMin: b.startMin, endMin: b.endMin });
   }
 
-  const movable = doc.blocks
+  const allMovable = doc.blocks
     .filter((b) => !specialIds.has(b.id) && b.source !== 'calendar' && b.source !== 'skeleton')
     .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin || a.id.localeCompare(b.id));
 
-  const placedMovable: Interval[] = [];
+  // Preserve blocks intentionally scheduled in the evening (>= Večerní rutina, e.g. evening movie/snack)
+  // so daytime overflow never steals their slots or falsely flags them as "couldn't fit before Večerní rutina".
+  const eveningMovable = allMovable.filter((b) => b.startMin >= bedtimeBoundaryMin);
+  const daytimeMovable = allMovable.filter((b) => b.startMin < bedtimeBoundaryMin);
 
-  for (const b of movable) {
+  const occupiedEvening: Interval[] = [];
+  for (const b of eveningMovable) {
+    updatedById.set(b.id, b);
+    occupiedEvening.push({ startMin: b.startMin, endMin: b.endMin });
+  }
+
+  const placedDaytime: Interval[] = [];
+
+  for (const b of daytimeMovable) {
     const dur = Math.max(MIN_BLOCK, b.endMin - b.startMin);
-    const occupied = [...occupiedFixed, ...placedMovable];
+    const occupied = [...occupiedFixed, ...placedDaytime];
 
+    // 1. Keep in its original slot if still after morning and collision-free
     if (b.startMin >= afterMorningMin && !overlapsAny(b.startMin, b.endMin, occupied)) {
       updatedById.set(b.id, b);
-      placedMovable.push({ startMin: b.startMin, endMin: b.endMin });
+      placedDaytime.push({ startMin: b.startMin, endMin: b.endMin });
       continue;
     }
 
+    // 2. Earliest chronological slot before Večerní rutina
     const earliestStart = Math.max(b.startMin, afterMorningMin);
     const preBedtime = findEarliestSlot(earliestStart, dur, bedtimeBoundaryMin, occupied);
     if (preBedtime != null) {
       const nextBlock = { ...b, startMin: preBedtime, endMin: preBedtime + dur };
       updatedById.set(b.id, nextBlock);
-      placedMovable.push({ startMin: nextBlock.startMin, endMin: nextBlock.endMin });
+      placedDaytime.push({ startMin: nextBlock.startMin, endMin: nextBlock.endMin });
       continue;
     }
 
-    const lateSlot = findEarliestSlot(earliestStart, dur, dayEnd, occupied);
-    if (lateSlot != null) {
-      const nextBlock = { ...b, startMin: lateSlot, endMin: lateSlot + dur };
+    // 3. Backfill any earlier daytime gap before overflowing to evening
+    if (earliestStart > afterMorningMin) {
+      const earlierGap = findEarliestSlot(afterMorningMin, dur, bedtimeBoundaryMin, occupied);
+      if (earlierGap != null) {
+        const nextBlock = { ...b, startMin: earlierGap, endMin: earlierGap + dur };
+        updatedById.set(b.id, nextBlock);
+        placedDaytime.push({ startMin: nextBlock.startMin, endMin: nextBlock.endMin });
+        continue;
+      }
+    }
+
+    // 4. Try genuinely free evening space (avoiding Večerní rutina, Noční rutina, Spánek, and evening movies)
+    const eveningOccupied = [...occupied, ...occupiedEvening];
+    const freeEvening = findEarliestSlot(bedtimeBoundaryMin, dur, awakeDayEnd, eveningOccupied);
+    if (freeEvening != null) {
+      const nextBlock = { ...b, startMin: freeEvening, endMin: freeEvening + dur };
       updatedById.set(b.id, nextBlock);
-      placedMovable.push({ startMin: nextBlock.startMin, endMin: nextBlock.endMin });
+      placedDaytime.push({ startMin: nextBlock.startMin, endMin: nextBlock.endMin });
       overflowedIds.add(b.id);
       continue;
     }
 
-    const lastPlacedEnd = placedMovable.reduce((max, item) => Math.max(max, item.endMin), afterMorningMin);
-    const fallbackStart = clamp(
-      Math.max(earliestStart, lastPlacedEnd),
-      afterMorningMin,
-      Math.max(afterMorningMin, dayEnd - dur),
-    );
-    const nextBlock = { ...b, startMin: fallbackStart, endMin: Math.min(dayEnd, fallbackStart + dur) };
-    updatedById.set(b.id, nextBlock);
-    placedMovable.push({ startMin: nextBlock.startMin, endMin: nextBlock.endMin });
+    // 5. Truly zero free space left in the awake day: NEVER pile on top of Spánek / Noční rutina!
     overflowedIds.add(b.id);
+    unplacedIds.add(b.id);
+    if (unscheduleOverflowTodoist && b.source === 'todoist' && b.sourceId) {
+      removedIds.add(b.id);
+    } else {
+      // Keep original position untouched if >= afterMorningMin; otherwise keep as-is without clobbering sleep
+      updatedById.set(b.id, b);
+    }
   }
 
-  const nextBlocks = doc.blocks.map((b) => updatedById.get(b.id) ?? b);
+  const nextBlocks = doc.blocks
+    .filter((b) => !removedIds.has(b.id))
+    .map((b) => updatedById.get(b.id) ?? b);
+
   const changes: WakeUpBlockChange[] = [];
   const overflowed: WakeUpBlockChange[] = [];
 
-  for (let i = 0; i < doc.blocks.length; i++) {
-    const oldB = doc.blocks[i];
-    const newB = nextBlocks[i];
-    const isHalved = halvedIds.has(newB.id);
-    const isOverflowed = overflowedIds.has(newB.id);
-    if (oldB.startMin !== newB.startMin || oldB.endMin !== newB.endMin) {
+  for (const oldB of doc.blocks) {
+    const isRemoved = removedIds.has(oldB.id);
+    const newB = isRemoved ? oldB : (updatedById.get(oldB.id) ?? oldB);
+    const isHalved = halvedIds.has(oldB.id);
+    const isOverflowed = overflowedIds.has(oldB.id);
+    const isUnplaced = unplacedIds.has(oldB.id);
+    if (isRemoved || isOverflowed || oldB.startMin !== newB.startMin || oldB.endMin !== newB.endMin) {
       const change: WakeUpBlockChange = {
-        blockId: newB.id,
-        label: newB.label,
-        source: newB.source,
+        blockId: oldB.id,
+        label: oldB.label,
+        source: oldB.source,
+        ...(oldB.sourceId ? { sourceId: oldB.sourceId } : {}),
         oldStartMin: oldB.startMin,
         oldEndMin: oldB.endMin,
         newStartMin: newB.startMin,
         newEndMin: newB.endMin,
         ...(isHalved ? { halved: true } : {}),
         ...(isOverflowed ? { overflowed: true } : {}),
+        ...(isUnplaced ? { unplaced: true } : {}),
+        ...(isRemoved ? { unscheduledToSidebar: true } : {}),
       };
       changes.push(change);
       if (isOverflowed) overflowed.push(change);

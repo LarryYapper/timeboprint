@@ -141,4 +141,35 @@ describe('replanWakeUp', () => {
     expect(res.overflowed[0].overflowed).toBe(true);
     expect(res.nextDoc.blocks.find((b) => b.id === 't1')).toBeTruthy();
   });
+
+  it('preserves evening movie after Večerní rutina, never piles overflowing blocks onto Spánek/Noční rutina, and returns unplaceable Todoist tasks to sidebar when enabled', () => {
+    const doc = makeDoc([
+      ...skeletonSet(h(8, 0)), // Večerní rutina 20-21, Noční rutina 22-23, Spánek 23-24
+      // Packed daytime tasks (every hour 08:00-12:00 and 13:00-18:00 and 19:00-20:00)
+      { id: 't1', label: 'Task 1', startMin: h(8), endMin: h(10), color: CATEGORY.anki, source: 'todoist', sourceId: 'td1' },
+      { id: 't2', label: 'Task 2', startMin: h(10), endMin: h(12), color: CATEGORY.anki, source: 'todoist', sourceId: 'td2' },
+      { id: 't3', label: 'Task 3', startMin: h(13), endMin: h(18), color: CATEGORY.anki, source: 'todoist', sourceId: 'td3' },
+      { id: 't4', label: 'Task 4', startMin: h(19), endMin: h(20), color: CATEGORY.anki, source: 'todoist', sourceId: 'td4' },
+      // Evening movie intentionally scheduled after Večerní rutina (21:00-22:00)
+      { id: 'movie', label: 'Y Tu Mamá También', startMin: h(21), endMin: h(22), color: '#5c8a3c', source: 'manual', sourceId: 'movie:onair:m1' },
+    ]);
+
+    // Wake up at 09:30 -> routine 09:30-10:00, breakfast 10:00-11:00, lunch shifts to 13:00-14:00 (2h gap)
+    const res = replanWakeUp(doc, h(9, 30), { unscheduleOverflowTodoist: true });
+
+    // Evening movie stays untouched at 21:00-22:00 and is NEVER in overflowed!
+    const movie = res.nextDoc.blocks.find((b) => b.id === 'movie');
+    expect(movie).toMatchObject({ startMin: h(21), endMin: h(22) });
+    expect(res.overflowed.some((c) => c.blockId === 'movie')).toBe(false);
+
+    // Unplaceable Todoist tasks are returned cleanly to sidebar (removed from grid) instead of stacking on Spánek/Noční rutina
+    expect(res.overflowed.length).toBeGreaterThan(0);
+    expect(res.overflowed.every((c) => c.unscheduledToSidebar)).toBe(true);
+
+    // ZERO overlapping blocks anywhere on the resulting sheet!
+    const sorted = [...res.nextDoc.blocks].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+    for (let i = 1; i < sorted.length; i++) {
+      expect(sorted[i].startMin).toBeGreaterThanOrEqual(sorted[i - 1].endMin);
+    }
+  });
 });
