@@ -733,8 +733,9 @@ fun TvPomodoroDisplayContent(
                     accent = accent,
                     durationMs = 8_500L,
                 )
-                if (enableAudioCues && !isEffectivelyDimmed && chimeMode != ChimeMode.OFF) {
-                    TvChimePlayer.playBlockStart(current.isBreakOrMeal)
+                if (enableAudioCues && chimeMode != ChimeMode.OFF) {
+                    val scale = if (isEffectivelyDimmed) 0.72 else 1.0
+                    TvChimePlayer.playBlockStart(current.isBreakOrMeal, volumeScale = scale)
                 }
             } else if (previousId != null) {
                 activeTransitionBanner = TransitionCueBanner(
@@ -743,8 +744,9 @@ fun TvPomodoroDisplayContent(
                     accent = TimeboColors.Teal,
                     durationMs = 8_000L,
                 )
-                if (enableAudioCues && !isEffectivelyDimmed && chimeMode != ChimeMode.OFF) {
-                    TvChimePlayer.playBlockEnd()
+                if (enableAudioCues && chimeMode != ChimeMode.OFF) {
+                    val scale = if (isEffectivelyDimmed) 0.72 else 1.0
+                    TvChimePlayer.playBlockEnd(volumeScale = scale)
                 }
             }
         }
@@ -756,8 +758,9 @@ fun TvPomodoroDisplayContent(
         val rem = interpolated.remainingSec
         if (rem in 175..180 && interpolated.totalSec > 240 && warnedBlockId != current.id) {
             warnedBlockId = current.id
-            if (enableAudioCues && !isEffectivelyDimmed && chimeMode == ChimeMode.TRANSITIONS_AND_WARNING) {
-                TvChimePlayer.playThreeMinuteWarning()
+            if (enableAudioCues && chimeMode == ChimeMode.TRANSITIONS_AND_WARNING) {
+                val scale = if (isEffectivelyDimmed) 0.72 else 1.0
+                TvChimePlayer.playThreeMinuteWarning(volumeScale = scale)
             }
             if (activeTransitionBanner == null) {
                 activeTransitionBanner = TransitionCueBanner(
@@ -2227,14 +2230,14 @@ private fun TvRemoteDrawer(
     }
 
     val chimeBadge = when (chimeMode) {
-        ChimeMode.OFF -> if (isCzech) "VYP" else "OFF"
-        ChimeMode.TRANSITIONS -> if (isCzech) "ZMĚNY" else "CHANGES"
-        ChimeMode.TRANSITIONS_AND_WARNING -> if (isCzech) "+3 MIN" else "+3 MIN"
+        ChimeMode.OFF -> if (isCzech) "Vypnuto" else "Off"
+        ChimeMode.TRANSITIONS -> if (isCzech) "Přechody" else "Changes"
+        ChimeMode.TRANSITIONS_AND_WARNING -> if (isCzech) "Přechody + 3m" else "Changes + 3m"
     }
     val chimeSubtitle = when (chimeMode) {
-        ChimeMode.OFF -> if (isCzech) "Jen vizuální upozornění na obrazovce" else "Visual on-screen cues only"
-        ChimeMode.TRANSITIONS -> if (isCzech) "Jemný tón při změně bloku (ztlumí se v noci)" else "Soft chime on block change (quiet at night)"
-        ChimeMode.TRANSITIONS_AND_WARNING -> if (isCzech) "Změny bloků + tiché upozornění 3 min předem" else "Block changes + quiet 3-min heads-up"
+        ChimeMode.OFF -> if (isCzech) "Bez zvuku — jen vizuální upozornění" else "Silent — visual cues only"
+        ChimeMode.TRANSITIONS -> if (isCzech) "Jemný zvon při začátku a konci bloku" else "Soft bell on block start & end"
+        ChimeMode.TRANSITIONS_AND_WARNING -> if (isCzech) "Zvon při změně bloku + 3 min před koncem" else "Bell on block change + 3-min warning"
     }
 
     val dimBadge = when (dimMode) {
@@ -2421,11 +2424,19 @@ private fun TvRemoteDrawer(
 
         TvDrawerActionRow(
             icon = if (chimeMode == ChimeMode.OFF) Icons.Default.NotificationsOff else Icons.Default.Notifications,
-            title = if (isCzech) "Zvuky přechodů" else "Transition Chimes",
+            title = if (isCzech) "Zvukové signály" else "Audio Chimes",
             subtitle = chimeSubtitle,
             badge = chimeBadge,
             badgeActive = chimeMode != ChimeMode.OFF,
-            onClick = onCycleChimeMode,
+            onClick = {
+                val next = chimeMode.next()
+                onCycleChimeMode()
+                when (next) {
+                    ChimeMode.TRANSITIONS -> TvChimePlayer.playBlockStart(false)
+                    ChimeMode.TRANSITIONS_AND_WARNING -> TvChimePlayer.playThreeMinuteWarning()
+                    ChimeMode.OFF -> Unit
+                }
+            },
         )
 
         TvDrawerActionRow(
