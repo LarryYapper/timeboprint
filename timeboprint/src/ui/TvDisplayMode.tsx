@@ -389,7 +389,6 @@ export function TvDisplayMode({ onClose }: { onClose: () => void }) {
               <span className="tv-mode__mark-b4" />
             </span>
             {!prefs.minimal && <span className="tv-mode__wordmark">TIMEBOPRINT</span>}
-            <span className="tv-mode__live-dot" aria-hidden="true" />
           </div>
 
           <div className="tv-mode__top-right">

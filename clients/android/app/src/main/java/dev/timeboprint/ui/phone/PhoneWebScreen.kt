@@ -364,14 +364,16 @@ fun PhoneWebScreen(
             ) {
                 val dotColor = when {
                     state.isOffline -> TimeboColors.StatusOffline
-                    state.activeConnectionKind == ConnectionKind.LOCAL -> TimeboColors.StatusOk
+                    state.activeConnectionKind == ConnectionKind.LOCAL -> null
                     else -> TimeboColors.Ochre
                 }
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .background(dotColor, CircleShape),
-                )
+                if (dotColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(dotColor, CircleShape),
+                    )
+                }
                 Icon(
                     imageVector = Icons.Default.SettingsEthernet,
                     contentDescription = "Server connection settings",

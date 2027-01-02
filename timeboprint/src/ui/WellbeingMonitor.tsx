@@ -230,7 +230,7 @@ export function WellbeingMonitor({
       >
         {!hasWarn ? (
           <>
-            <span className="dot dot--ok" />
+            <span aria-hidden="true">✓</span>
             <span className="wellbeing-pill__label-full">{t.wellbeingPillOkShort}</span>
           </>
         ) : (

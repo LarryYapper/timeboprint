@@ -1021,11 +1021,13 @@ private fun TvTopUtilityStrip(
                     letterSpacing = 1.7.sp,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .background(statusDotColor, CircleShape),
-            )
+            if (statusDotColor != TimeboColors.StatusOk) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .background(statusDotColor, CircleShape),
+                )
+            }
             if (isOffline) {
                 Text(
                     text = "OFFLINE",

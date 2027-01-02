@@ -176,7 +176,7 @@ export function Toolbar({
               onClick={() => void syncCalendar()}
             >
               <CalendarSyncIcon />
-              <span className={`toolbar-icon-btn__dot dot ${calendarSyncing ? 'dot--sync' : 'dot--ok'}`} />
+              {calendarSyncing && <span className="toolbar-icon-btn__dot dot dot--sync" />}
             </button>
           ) : (
             onOpenSettings && (
@@ -216,13 +216,11 @@ export function Toolbar({
                 onClick={() => void syncTodoist()}
               >
                 <TodoistIcon />
-                <span className={`toolbar-icon-btn__dot dot ${
-                  failedTaskIds.length > 0
-                    ? 'dot--err'
-                    : todoistSyncing || syncingTaskIds.length > 0
-                      ? 'dot--sync'
-                      : 'dot--ok'
-                }`} />
+                {(failedTaskIds.length > 0 || todoistSyncing || syncingTaskIds.length > 0) && (
+                  <span className={`toolbar-icon-btn__dot dot ${
+                    failedTaskIds.length > 0 ? 'dot--err' : 'dot--sync'
+                  }`} />
+                )}
               </button>
               {failedTaskIds.length > 0 && (
                 <button

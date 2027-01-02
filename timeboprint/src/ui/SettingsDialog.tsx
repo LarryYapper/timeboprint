@@ -324,7 +324,6 @@ export function SettingsDialog({
     {
       id: 'integrations',
       label: t.settingsTabIntegrations,
-      dot: secretsStatus.googleConnected && secretsStatus.hasTodoistToken ? 'ok' : undefined,
     },
     { id: 'backup', label: t.settingsTabBackup },
   ];
