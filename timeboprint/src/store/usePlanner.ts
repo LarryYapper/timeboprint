@@ -21,7 +21,11 @@ import { CATEGORY, DEFAULT_SETTINGS } from '../constants';
 import { extractPaletteFromImageUrl, isNearWhiteColor } from '../core/bookColor';
 import { assignColors } from '../core/colors';
 import { appendPrintRecord } from '../core/printVersion';
-import { replanWakeUp, type WakeUpReplanResult } from '../core/replanWakeUp';
+import {
+  replanWakeUp,
+  type WakeUpReplanOptions,
+  type WakeUpReplanResult,
+} from '../core/replanWakeUp';
 import { findWatchSlot } from '../core/tvShows';
 import { analyzeWellbeing, classifyBlock, type WellbeingFixKind } from '../core/wellbeing';
 import { MESSAGES } from '../i18n';
@@ -167,7 +171,10 @@ interface PlannerState {
   resize: (id: string, edges: { startMin?: number; endMin?: number }) => void;
   edit: (id: string, patch: Partial<Block>) => void;
   remove: (id: string) => void;
-  replanFromWakeUp: (wakeMin: number) => WakeUpReplanResult | null;
+  replanFromWakeUp: (
+    wakeMin: number,
+    options?: Pick<WakeUpReplanOptions, 'overrides' | 'skipDaytimeMedia'>,
+  ) => WakeUpReplanResult | null;
   lastWakeUpSnapshot: DayDoc | null;
   undoWakeUpReplan: () => void;
   recordPrint: (at?: Date) => void;
@@ -212,9 +219,15 @@ const pendingDayDocs = new Map<string, DayDoc>();
 const todoistWriteTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const pendingTodoistPayloads = new Map<string, ScheduleWritePayload>();
 const failedTodoistPayloads = new Map<string, ScheduleWritePayload>();
+let lastWakeUpUndoMeta: {
+  tomorrowDate: string;
+  movedManualBlockIds: string[];
+  previousTodoistTasks: NormalizedTodoistTask[];
+} | null = null;
 
 export function resetStoreTimersForTest(): void {
   navSeq = 0;
+  lastWakeUpUndoMeta = null;
   for (const t of daySaveTimers.values()) clearTimeout(t);
   daySaveTimers.clear();
   pendingDayDocs.clear();
@@ -1773,28 +1786,75 @@ export const usePlanner = create<PlannerState>((set, get) => {
       commitDoc(set, { ...doc, printHistory }, settings);
     },
 
-    replanFromWakeUp: (wakeMin) => {
-      const { doc, settings, secretsStatus } = get();
+    replanFromWakeUp: (wakeMin, options) => {
+      const { doc, settings, secretsStatus, todoistTasks } = get();
       if (!doc) return null;
       const previousSnapshot: DayDoc = {
         ...doc,
         blocks: doc.blocks.map((b) => ({ ...b })),
       };
-      const result = replanWakeUp(doc, wakeMin, { unscheduleOverflowTodoist: true });
-      set({ lastWakeUpSnapshot: previousSnapshot });
+      const previousTodoistTasks = todoistTasks.map((t) => ({ ...t }));
+      const tomorrowISO = addDaysISO(doc.date, 1);
+
+      const result = replanWakeUp(doc, wakeMin, {
+        applyTriageCuts: true,
+        overrides: options?.overrides,
+        skipDaytimeMedia: options?.skipDaytimeMedia,
+      });
+
+      const deferredTodoistIds = new Set(
+        result.deferredBlocks
+          .filter((b) => b.source === 'todoist' && b.sourceId && !b.isRecurring)
+          .map((b) => b.sourceId!),
+      );
+      const unscheduledTodoistIds = new Set(
+        result.unscheduledBlocks
+          .filter((b) => b.source === 'todoist' && b.sourceId)
+          .map((b) => b.sourceId!),
+      );
+      const deferredManualBlocks = result.deferredBlocks.filter((b) => b.source !== 'todoist');
+      const movedManualBlockIds = deferredManualBlocks.map((b) => b.id);
+
+      lastWakeUpUndoMeta = {
+        tomorrowDate: tomorrowISO,
+        movedManualBlockIds,
+        previousTodoistTasks,
+      };
+
+      set((s) => ({
+        lastWakeUpSnapshot: previousSnapshot,
+        todoistTasks: s.todoistTasks.map((task) => {
+          if (deferredTodoistIds.has(task.id)) {
+            return { ...task, dueDate: tomorrowISO, dueTimeMin: null, hasTime: false };
+          }
+          if (unscheduledTodoistIds.has(task.id)) {
+            return { ...task, dueTimeMin: null, hasTime: false };
+          }
+          return task;
+        }),
+      }));
       commitDoc(set, result.nextDoc, settings);
 
       if (secretsStatus.hasTodoistToken) {
-        const unscheduledIds = new Set(
-          result.changes.filter((c) => c.unscheduledToSidebar).map((c) => c.blockId),
+        const removedIds = new Set(
+          result.changes
+            .filter((c) => c.unscheduledToSidebar || c.deferredToTomorrow)
+            .map((c) => c.blockId),
         );
         for (const change of result.changes) {
-          if (change.unscheduledToSidebar && change.source === 'todoist' && change.sourceId) {
+          if (change.source !== 'todoist' || !change.sourceId) continue;
+          if (change.deferredToTomorrow) {
+            queueTodoistWrite(
+              change.sourceId,
+              { action: 'defer', date: tomorrowISO, isRecurring: false },
+              true,
+            );
+          } else if (change.unscheduledToSidebar) {
             queueTodoistWrite(change.sourceId, { action: 'unschedule' });
           }
         }
         const changedIds = new Set(
-          result.changes.filter((c) => !unscheduledIds.has(c.blockId)).map((c) => c.blockId),
+          result.changes.filter((c) => !removedIds.has(c.blockId)).map((c) => c.blockId),
         );
         for (const block of result.nextDoc.blocks) {
           if (changedIds.has(block.id) && block.source === 'todoist' && block.sourceId) {
@@ -1809,12 +1869,64 @@ export const usePlanner = create<PlannerState>((set, get) => {
         }
       }
 
-      if (result.overflowed.length > 0) {
+      // Move any deferred manual blocks cleanly onto Tomorrow's DayDoc
+      if (deferredManualBlocks.length > 0) {
+        void api
+          .getDay(tomorrowISO)
+          .then((tomorrowDoc) => {
+            let nextTomorrow: DayDoc = {
+              ...tomorrowDoc,
+              blocks: [...tomorrowDoc.blocks],
+            };
+            const existingIds = new Set(nextTomorrow.blocks.map((b) => b.id));
+            for (const mb of deferredManualBlocks) {
+              if (existingIds.has(mb.id)) continue;
+              const dur = Math.max(MIN_BLOCK, mb.endMin - mb.startMin);
+              const startMin = findNextFreeSlot(nextTomorrow, dur);
+              nextTomorrow = addBlock(nextTomorrow, {
+                ...mb,
+                startMin,
+                endMin: Math.min((nextTomorrow.endHour + 1) * 60, startMin + dur),
+              });
+              existingIds.add(mb.id);
+            }
+            return api.saveDay(nextTomorrow);
+          })
+          .catch(() => {
+            // Best-effort tomorrow persistence
+          });
+      }
+
+      const deferredNames = result.deferredBlocks.map((b) => b.label);
+      const unscheduledNames = result.unscheduledBlocks.map((b) => b.label);
+      if (deferredNames.length > 0 || unscheduledNames.length > 0 || result.overflowed.length > 0) {
         const lang = settings.language === 'en' ? 'en' : 'cs';
-        const names = result.overflowed.map((c) => c.label).join(', ');
-        const msg = MESSAGES[lang].wakeUpOverflowWarning(names);
+        const parts: string[] = [];
+        if (deferredNames.length > 0) {
+          parts.push(
+            lang === 'en'
+              ? `Moved to tomorrow (${deferredNames.length}): ${deferredNames.join(', ')}`
+              : `Přesunuto na zítra (${deferredNames.length}): ${deferredNames.join(', ')}`,
+          );
+        }
+        if (unscheduledNames.length > 0) {
+          parts.push(
+            lang === 'en'
+              ? `Unscheduled (${unscheduledNames.length}): ${unscheduledNames.join(', ')}`
+              : `Odloženo ze dne (${unscheduledNames.length}): ${unscheduledNames.join(', ')}`,
+          );
+        }
+        const msg =
+          parts.length > 0
+            ? `${lang === 'en' ? 'Wake-up replan:' : 'Přeplánování:'} ${parts.join(' · ')}`
+            : MESSAGES[lang].wakeUpOverflowWarning(result.overflowed.map((c) => c.label).join(', '));
         set((s) => ({
-          warnings: s.warnings.includes(msg) ? s.warnings : [...s.warnings, msg],
+          warnings: [
+            ...s.warnings.filter(
+              (w) => !w.startsWith('Přeplánování:') && !w.startsWith('Wake-up replan:'),
+            ),
+            msg,
+          ],
         }));
       }
 
@@ -1826,13 +1938,18 @@ export const usePlanner = create<PlannerState>((set, get) => {
     undoWakeUpReplan: () => {
       const { lastWakeUpSnapshot, doc, settings, secretsStatus } = get();
       if (!lastWakeUpSnapshot) return;
+      const meta = lastWakeUpUndoMeta;
+      lastWakeUpUndoMeta = null;
+
       commitDoc(set, lastWakeUpSnapshot, settings);
       set((s) => ({
         lastWakeUpSnapshot: null,
+        ...(meta ? { todoistTasks: meta.previousTodoistTasks } : {}),
         warnings: s.warnings.filter(
           (w) => !w.startsWith('Přeplánování:') && !w.startsWith('Wake-up replan:'),
         ),
       }));
+
       if (secretsStatus.hasTodoistToken && doc) {
         for (const block of lastWakeUpSnapshot.blocks) {
           if (block.source === 'todoist' && block.sourceId) {
@@ -1845,6 +1962,19 @@ export const usePlanner = create<PlannerState>((set, get) => {
             });
           }
         }
+      }
+
+      if (meta && meta.movedManualBlockIds.length > 0) {
+        const toRemove = new Set(meta.movedManualBlockIds);
+        void api
+          .getDay(meta.tomorrowDate)
+          .then((tomorrowDoc) => {
+            const filtered = tomorrowDoc.blocks.filter((b) => !toRemove.has(b.id));
+            if (filtered.length !== tomorrowDoc.blocks.length) {
+              return api.saveDay({ ...tomorrowDoc, blocks: filtered });
+            }
+          })
+          .catch(() => {});
       }
     },
   };

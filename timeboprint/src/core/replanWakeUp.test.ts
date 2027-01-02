@@ -142,34 +142,73 @@ describe('replanWakeUp', () => {
     expect(res.nextDoc.blocks.find((b) => b.id === 't1')).toBeTruthy();
   });
 
-  it('preserves evening movie after Večerní rutina, never piles overflowing blocks onto Spánek/Noční rutina, and returns unplaceable Todoist tasks to sidebar when enabled', () => {
+  it('preserves evening movie after Večerní rutina, never piles overflowing blocks onto Spánek/Noční rutina, and defers unplaceable Todoist tasks to tomorrow', () => {
     const doc = makeDoc([
       ...skeletonSet(h(8, 0)), // Večerní rutina 20-21, Noční rutina 22-23, Spánek 23-24
       // Packed daytime tasks (every hour 08:00-12:00 and 13:00-18:00 and 19:00-20:00)
-      { id: 't1', label: 'Task 1', startMin: h(8), endMin: h(10), color: CATEGORY.anki, source: 'todoist', sourceId: 'td1' },
-      { id: 't2', label: 'Task 2', startMin: h(10), endMin: h(12), color: CATEGORY.anki, source: 'todoist', sourceId: 'td2' },
-      { id: 't3', label: 'Task 3', startMin: h(13), endMin: h(18), color: CATEGORY.anki, source: 'todoist', sourceId: 'td3' },
-      { id: 't4', label: 'Task 4', startMin: h(19), endMin: h(20), color: CATEGORY.anki, source: 'todoist', sourceId: 'td4' },
+      { id: 't1', label: 'Task 1', startMin: h(8), endMin: h(10), color: CATEGORY.anki, source: 'todoist', sourceId: 'td1', priority: 1 },
+      { id: 't2', label: 'Task 2', startMin: h(10), endMin: h(12), color: CATEGORY.anki, source: 'todoist', sourceId: 'td2', priority: 4 },
+      { id: 't3', label: 'Task 3', startMin: h(14), endMin: h(18), color: CATEGORY.anki, source: 'todoist', sourceId: 'td3', priority: 2 },
+      { id: 't4', label: 'Task 4', startMin: h(19), endMin: h(20), color: CATEGORY.anki, source: 'todoist', sourceId: 'td4', priority: 1 },
       // Evening movie intentionally scheduled after Večerní rutina (21:00-22:00)
       { id: 'movie', label: 'Y Tu Mamá También', startMin: h(21), endMin: h(22), color: '#5c8a3c', source: 'manual', sourceId: 'movie:onair:m1' },
     ]);
 
     // Wake up at 09:30 -> routine 09:30-10:00, breakfast 10:00-11:00, lunch shifts to 13:00-14:00 (2h gap)
-    const res = replanWakeUp(doc, h(9, 30), { unscheduleOverflowTodoist: true });
+    const res = replanWakeUp(doc, h(9, 30), { applyTriageCuts: true });
 
     // Evening movie stays untouched at 21:00-22:00 and is NEVER in overflowed!
     const movie = res.nextDoc.blocks.find((b) => b.id === 'movie');
     expect(movie).toMatchObject({ startMin: h(21), endMin: h(22) });
     expect(res.overflowed.some((c) => c.blockId === 'movie')).toBe(false);
 
-    // Unplaceable Todoist tasks are returned cleanly to sidebar (removed from grid) instead of stacking on Spánek/Noční rutina
-    expect(res.overflowed.length).toBeGreaterThan(0);
-    expect(res.overflowed.every((c) => c.unscheduledToSidebar)).toBe(true);
+    // High-priority P1 tasks (t1, t4) survive even though t4 was later in the day, while heavy P4 task (t2) is weeded out to Tomorrow!
+    expect(res.nextDoc.blocks.find((b) => b.id === 't1')).toBeTruthy();
+    expect(res.nextDoc.blocks.find((b) => b.id === 't4')).toBeTruthy();
+    expect(res.deferredBlocks.some((b) => b.id === 't2')).toBe(true);
+    expect(res.nextDoc.blocks.find((b) => b.id === 't2')).toBeUndefined();
 
     // ZERO overlapping blocks anywhere on the resulting sheet!
     const sorted = [...res.nextDoc.blocks].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
     for (let i = 1; i < sorted.length; i++) {
       expect(sorted[i].startMin).toBeGreaterThanOrEqual(sorted[i - 1].endMin);
     }
+  });
+
+  it('weeds out heavy P4 tasks before short quick wins, supports skipDaytimeMedia, and honors user Keep/Tomorrow overrides', () => {
+    // Wake at 13:00 -> routine 13:00-13:30, breakfast 13:30-14:30, lunch 16:30-17:30, dinner 18:00-19:00, evening 20:00-21:00
+    // Daytime free windows before 20:00: 14:30-16:30 (120m), 17:30-18:00 (30m), 19:00-20:00 (60m) => 210m total
+    const doc = makeDoc([
+      ...skeletonSet(h(8, 0)),
+      { id: 'heavy-p4', label: 'Heavy Low Prio', startMin: h(9), endMin: h(11), color: CATEGORY.anki, source: 'todoist', sourceId: 'td-heavy', priority: 4 }, // 120m
+      { id: 'quick-p4', label: 'Quick Win', startMin: h(11), endMin: h(11, 15), color: CATEGORY.anki, source: 'todoist', sourceId: 'td-quick', priority: 4 }, // 15m
+      { id: 'important-p1', label: 'Exam Prep', startMin: h(15), endMin: h(17), color: CATEGORY.anki, source: 'todoist', sourceId: 'td-p1', priority: 1 }, // 120m
+      { id: 'day-tv', label: 'Explained · S01E03', startMin: h(14), endMin: h(15), color: '#eab308', source: 'manual', sourceId: 'tv:explained' }, // 60m
+    ]);
+
+    // Default: keeps Exam Prep (120m), daytime TV (60m), Quick Win (15m) = 195m <= 210m, and cuts Heavy Low Prio (120m) to Tomorrow!
+    const resDefault = replanWakeUp(doc, h(13, 0), { applyTriageCuts: true });
+    expect(resDefault.nextDoc.blocks.find((b) => b.id === 'important-p1')).toBeTruthy();
+    expect(resDefault.nextDoc.blocks.find((b) => b.id === 'quick-p4')).toBeTruthy();
+    expect(resDefault.nextDoc.blocks.find((b) => b.id === 'day-tv')).toBeTruthy();
+    expect(resDefault.triage.find((t) => t.blockId === 'heavy-p4')).toMatchObject({
+      action: 'tomorrow',
+      reason: 'heavy_low_priority_cut',
+    });
+
+    // Toggling skipDaytimeMedia cuts daytime TV (60m) to unschedule, freeing space!
+    const resSkipTv = replanWakeUp(doc, h(13, 0), { applyTriageCuts: true, skipDaytimeMedia: true });
+    expect(resSkipTv.triage.find((t) => t.blockId === 'day-tv')).toMatchObject({
+      action: 'unschedule',
+      reason: 'media_skipped',
+    });
+
+    // Pinning heavy-p4 ('keep') keeps it on today's sheet and weeds out a lower-ranked task instead
+    const resPinned = replanWakeUp(doc, h(13, 0), {
+      applyTriageCuts: true,
+      overrides: { 'heavy-p4': 'keep' },
+    });
+    expect(resPinned.nextDoc.blocks.find((b) => b.id === 'heavy-p4')).toBeTruthy();
+    expect(resPinned.triage.find((t) => t.blockId === 'heavy-p4')?.reason).toBe('pinned');
   });
 });
