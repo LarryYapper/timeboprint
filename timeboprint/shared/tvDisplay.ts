@@ -1,5 +1,6 @@
+import { assignColors } from './colors.ts';
 import { clamp, formatMinutesHHMM, isoWeekdayFromDate, posterUrlForPath, resolveShowTitle, snapMinutes } from './date.ts';
-import { CATEGORY } from './defaults.ts';
+import { CATEGORY, TASK_PALETTE } from './defaults.ts';
 import type {
   AppLanguage,
   Block,
@@ -137,6 +138,7 @@ export interface TvNowExtras {
   jellyfinServerId?: string;
   jellyfinUserId?: string;
   playbackMetaByKey?: Record<string, TvPlaybackMeta>;
+  colorMap?: Record<string, string>;
 }
 
 function toBaseBlockDto(block: Block, extras?: TvNowExtras) {
@@ -158,7 +160,7 @@ function toBaseBlockDto(block: Block, extras?: TvNowExtras) {
     startTime: formatMinutesHHMM(block.startMin),
     endTime: formatMinutesHHMM(block.endMin),
     durationMin,
-    color: block.color,
+    color: extras?.colorMap?.[block.id] ?? block.color,
     source: block.source,
     ...(block.sourceId ? { sourceId: block.sourceId } : {}),
     ...(block.projectName ? { projectName: block.projectName } : {}),
@@ -304,11 +306,13 @@ export function parseTvNowSecOfDay(params: {
  */
 export function buildTvNowState(
   doc: DayDoc,
-  settings: Partial<Pick<Settings, 'language' | 'books' | 'tvShows' | 'tvTitleLanguage'>> | null | undefined,
+  settings: Partial<Pick<Settings, 'language' | 'books' | 'tvShows' | 'tvTitleLanguage' | 'taskPalette'>> | null | undefined,
   nowSecOfDay: number,
   serverTimeIso: string,
   extras?: TvNowExtras,
 ): TvNowResponse {
+  const colorMap = extras?.colorMap ?? assignColors(doc.blocks, settings?.taskPalette ?? TASK_PALETTE);
+  extras = { ...extras, colorMap };
   const nowSec = clamp(
     Math.floor(Number.isFinite(nowSecOfDay) ? nowSecOfDay : 0),
     0,

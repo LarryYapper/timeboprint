@@ -49,7 +49,7 @@ describe('core/tvDisplay', () => {
       startTime: '09:00',
       endTime: '10:30',
       durationMin: 90,
-      color: '#d23830',
+      color: '#d54583',
       source: 'todoist',
       projectName: 'Core',
       priority: 1,
@@ -424,5 +424,17 @@ describe('core/tvDisplay', () => {
     const pulled = res.doc.blocks.find((b) => b.id === 'task-2');
     expect(pulled?.startMin).toBe(570);
     expect(pulled?.endMin).toBe(630);
+  });
+
+  it('assigns dynamic grid palette colors to Todoist/manual blocks instead of using raw default red', () => {
+    const doc = makeDoc([
+      { id: 'td-a', label: 'Task A', startMin: 540, endMin: 600, color: '#d23830', source: 'todoist', sourceId: 'a' },
+      { id: 'td-b', label: 'Task B', startMin: 600, endMin: 660, color: '#d23830', source: 'todoist', sourceId: 'b' },
+    ]);
+    const state = buildTvNowState(doc, DEFAULT_SETTINGS, 560 * 60, ISO);
+    expect(state.currentBlock?.color).toBeTruthy();
+    expect(state.nextBlock?.color).toBeTruthy();
+    // Touching blocks must receive distinct palette colors matching assignColors() on the grid
+    expect(state.currentBlock?.color).not.toBe(state.nextBlock?.color);
   });
 });
