@@ -54,7 +54,7 @@ export function WakeUpPopover() {
   const maxWake = Math.max(dayStart, dayEnd - 30);
 
   const preview = useMemo(
-    () => (open && doc ? replanWakeUp(doc, wakeMin) : null),
+    () => (open && doc ? replanWakeUp(doc, wakeMin, { unscheduleOverflowTodoist: true }) : null),
     [open, doc, wakeMin],
   );
 
@@ -153,7 +153,9 @@ export function WakeUpPopover() {
                     </span>
                     <span aria-hidden="true">→</span>
                     <span className="wakeup-item__new">
-                      {formatMinHHMM(c.newStartMin)}–{formatMinHHMM(c.newEndMin)}
+                      {c.unscheduledToSidebar
+                        ? 'Todoist'
+                        : `${formatMinHHMM(c.newStartMin)}–${formatMinHHMM(c.newEndMin)}`}
                     </span>
                   </div>
                 </div>

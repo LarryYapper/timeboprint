@@ -31,7 +31,7 @@ export function Toolbar({
   onOpenMovies?: () => void;
   onOpenTvDisplayMode?: () => void;
 }) {
-  const { t } = useT();
+  const { lang, t } = useT();
   const doc = usePlanner((s) => s.doc);
   const settings = usePlanner((s) => s.settings);
   const openDate = usePlanner((s) => s.openDate);
@@ -46,6 +46,8 @@ export function Toolbar({
   const dismissBannerError = usePlanner((s) => s.dismissBannerError);
   const warnings = usePlanner((s) => s.warnings);
   const dismissWarnings = usePlanner((s) => s.dismissWarnings);
+  const lastWakeUpSnapshot = usePlanner((s) => s.lastWakeUpSnapshot);
+  const undoWakeUpReplan = usePlanner((s) => s.undoWakeUpReplan);
   const [prePrintOpen, setPrePrintOpen] = useState(false);
 
   const wellbeingCfg = useMemo(
@@ -303,6 +305,16 @@ export function Toolbar({
       {warnings.length > 0 && (
         <div className="no-print toolbar__banner toolbar__banner--warn" role="status">
           <span>{warnings.join(' · ')}</span>
+          {lastWakeUpSnapshot && (
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={undoWakeUpReplan}
+              style={{ marginLeft: 'auto', marginRight: 6 }}
+            >
+              {lang === 'en' ? 'Undo replan' : 'Vrátit zpět'}
+            </button>
+          )}
           <button className="btn btn--icon btn--ghost btn--sm" aria-label={t.dismiss} onClick={dismissWarnings}>✕</button>
         </div>
       )}

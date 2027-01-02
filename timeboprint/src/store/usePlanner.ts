@@ -168,6 +168,8 @@ interface PlannerState {
   edit: (id: string, patch: Partial<Block>) => void;
   remove: (id: string) => void;
   replanFromWakeUp: (wakeMin: number) => WakeUpReplanResult | null;
+  lastWakeUpSnapshot: DayDoc | null;
+  undoWakeUpReplan: () => void;
   recordPrint: (at?: Date) => void;
   promoteBlockToTodoist: (blockId: string, opts?: { projectId?: string; priority?: 1 | 2 | 3 | 4 }) => Promise<void>;
 
@@ -1774,11 +1776,26 @@ export const usePlanner = create<PlannerState>((set, get) => {
     replanFromWakeUp: (wakeMin) => {
       const { doc, settings, secretsStatus } = get();
       if (!doc) return null;
-      const result = replanWakeUp(doc, wakeMin);
+      const previousSnapshot: DayDoc = {
+        ...doc,
+        blocks: doc.blocks.map((b) => ({ ...b })),
+      };
+      const result = replanWakeUp(doc, wakeMin, { unscheduleOverflowTodoist: true });
+      set({ lastWakeUpSnapshot: previousSnapshot });
       commitDoc(set, result.nextDoc, settings);
 
       if (secretsStatus.hasTodoistToken) {
-        const changedIds = new Set(result.changes.map((c) => c.blockId));
+        const unscheduledIds = new Set(
+          result.changes.filter((c) => c.unscheduledToSidebar).map((c) => c.blockId),
+        );
+        for (const change of result.changes) {
+          if (change.unscheduledToSidebar && change.source === 'todoist' && change.sourceId) {
+            queueTodoistWrite(change.sourceId, { action: 'unschedule' });
+          }
+        }
+        const changedIds = new Set(
+          result.changes.filter((c) => !unscheduledIds.has(c.blockId)).map((c) => c.blockId),
+        );
         for (const block of result.nextDoc.blocks) {
           if (changedIds.has(block.id) && block.source === 'todoist' && block.sourceId) {
             queueTodoistWrite(block.sourceId, {
@@ -1802,6 +1819,33 @@ export const usePlanner = create<PlannerState>((set, get) => {
       }
 
       return result;
+    },
+
+    lastWakeUpSnapshot: null,
+
+    undoWakeUpReplan: () => {
+      const { lastWakeUpSnapshot, doc, settings, secretsStatus } = get();
+      if (!lastWakeUpSnapshot) return;
+      commitDoc(set, lastWakeUpSnapshot, settings);
+      set((s) => ({
+        lastWakeUpSnapshot: null,
+        warnings: s.warnings.filter(
+          (w) => !w.startsWith('Přeplánování:') && !w.startsWith('Wake-up replan:'),
+        ),
+      }));
+      if (secretsStatus.hasTodoistToken && doc) {
+        for (const block of lastWakeUpSnapshot.blocks) {
+          if (block.source === 'todoist' && block.sourceId) {
+            queueTodoistWrite(block.sourceId, {
+              action: 'schedule',
+              date: lastWakeUpSnapshot.date,
+              startMin: block.startMin,
+              durationMin: block.endMin - block.startMin,
+              isRecurring: block.isRecurring,
+            });
+          }
+        }
+      }
     },
   };
 });
